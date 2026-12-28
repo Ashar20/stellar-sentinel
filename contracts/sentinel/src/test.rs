@@ -862,3 +862,46 @@ fn preview_matches_what_rescue_does() {
     assert_eq!(plan.fee, plan.from_buffer / 100);
     assert!(plan.hf_before < 13_000_000);
 }
+
+#[test]
+fn the_owner_cannot_pull_money_out_while_an_advance_is_owed() {
+    let fx = Fx::new();
+    fx.open_position();
+    fx.arm_with(100 * S7, 150 * S7);
+    fx.set_collateral_price(3_000);
+    fx.sentinel.rescue(&fx.owner);
+    assert!(fx.sentinel.state(&fx.owner).owed > 0);
+    assert_eq!(fx.sentinel.try_borrow(&fx.owner, &S7), Err(Ok(Error::AdvanceOutstanding)));
+    assert_eq!(
+        fx.sentinel.try_withdraw_collateral(&fx.owner, &fx.coll, &(S7 / 1000)),
+        Err(Ok(Error::AdvanceOutstanding))
+    );
+    assert_eq!(fx.sentinel.try_withdraw_buffer(&fx.owner, &1), Err(Ok(Error::AdvanceOutstanding)));
+    // after repaying, the owner is free again
+    let owed = fx.sentinel.state(&fx.owner).owed;
+    fx.sentinel.repay_advance(&fx.owner, &owed);
+    fx.sentinel.withdraw_collateral(&fx.owner, &fx.coll, &(S7 / 1000));
+}
+
+#[test]
+fn a_partial_rescue_does_not_reset_the_slash_clock() {
+    let fx = Fx::new();
+    fx.open_position();
+    fx.arm_with(30 * S7, 0); // far too little to reach the target
+    fx.set_collateral_price(3_000);
+    fx.sentinel.flag(&fx.owner);
+    let flagged = fx.sentinel.state(&fx.owner).flagged_at;
+    assert!(flagged != 0);
+    let hf = fx.sentinel.rescue(&fx.owner);
+    assert!(hf < 13_000_000); // still unhealthy
+    assert_eq!(fx.sentinel.state(&fx.owner).flagged_at, flagged);
+}
+
+#[test]
+fn quote_terms_longer_than_25_days_are_refused() {
+    let fx = Fx::new();
+    fx.open_position();
+    fx.enlist();
+    let q = fx.quote(S7, 20 * S7, 0, 60, 26 * 86_400);
+    assert_eq!(fx.sentinel.try_buy_protection(&fx.owner, &q, &fx.sign(&q)), Err(Ok(Error::BadTerm)));
+}

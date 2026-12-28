@@ -343,6 +343,10 @@ impl Sentinel {
     pub fn borrow(env: Env, owner: Address, amount: i128) -> Result<(), Error> {
         owner.require_auth();
         let s = require_settings(&env, &owner)?;
+        if load_state(&env, &owner).owed > 0 {
+            // an unrepaid guardian advance is unsecured: the owner may not pull money out first
+            return Err(Error::AdvanceOutstanding);
+        }
         if amount <= 0 {
             return Err(Error::BadAmount);
         }
@@ -414,7 +418,7 @@ impl Sentinel {
         if quote.deadline_secs < cfg.min_deadline_secs {
             return Err(Error::DeadlineTooShort);
         }
-        if quote.term_secs == 0 || quote.term_secs > 30 * DAY || quote.premium < 0 || quote.advance_cap < 0 {
+        if quote.term_secs == 0 || quote.term_secs > 25 * DAY || quote.premium < 0 || quote.advance_cap < 0 {
             return Err(Error::BadTerm);
         }
         let nonce_key = Key::Nonce(quote.guardian.clone(), quote.nonce);
@@ -515,6 +519,9 @@ impl Sentinel {
         owner.require_auth();
         let s = require_settings(&env, &owner)?;
         let mut st = load_state(&env, &owner);
+        if st.owed > 0 {
+            return Err(Error::AdvanceOutstanding);
+        }
         if amount <= 0 {
             return Err(Error::BadAmount);
         }
@@ -570,6 +577,10 @@ impl Sentinel {
     ) -> Result<(), Error> {
         owner.require_auth();
         let s = require_settings(&env, &owner)?;
+        if load_state(&env, &owner).owed > 0 {
+            // an unrepaid guardian advance is unsecured: the owner may not pull money out first
+            return Err(Error::AdvanceOutstanding);
+        }
         if amount <= 0 {
             return Err(Error::BadAmount);
         }
@@ -692,10 +703,12 @@ impl Sentinel {
             st.owed += advance;
             st.owed_to = Some(guardian.clone());
         }
-        st.flagged_at = 0;
-        save_state(&env, &owner, &st);
-
+        // A partial rescue does not reset the slash clock: only a position back above the trigger does.
         let hf_after = health_of(&env, &s)?;
+        if hf_after >= s.trigger_hf {
+            st.flagged_at = 0;
+        }
+        save_state(&env, &owner, &st);
         Rescued {
             owner,
             guardian,
