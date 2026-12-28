@@ -818,3 +818,41 @@ fn only_the_policys_guardian_can_log_a_decision() {
         Err(Ok(Error::MemoTooLong))
     );
 }
+
+#[test]
+fn address_xdr_matches_the_agents_encoding() {
+    // The same vectors are produced by agent/chain.py (address_xdr); if either side changes, both tests fail.
+    use soroban_sdk::xdr::ToXdr;
+    let env = Env::default();
+    let g = Address::from_str(&env, "GBDC5WIPXO7L6YNSX3RZQ3MLVFWRRSV4DLQLTQSZQ6N7TWWTOWXDMRX6");
+    let c = Address::from_str(&env, "CDCEFH6MW2B6FMMZNIUUDEJUSLRQS4QYZ5NUHJN5W5IHEW6KL7J47HGL");
+    let hex = |b: Bytes| {
+        let mut buf = std::vec![0u8; b.len() as usize];
+        b.copy_into_slice(&mut buf);
+        buf.iter().map(|x| std::format!("{:02x}", x)).collect::<std::string::String>()
+    };
+    assert_eq!(
+        hex(g.to_xdr(&env)),
+        "000000120000000000000000462ed90fbbbebf61b2bee3986d8ba96d18cabc1ae0b9c259879bf9dad375ae36"
+    );
+    assert_eq!(
+        hex(c.to_xdr(&env)),
+        "0000001200000001c4429fccb683e2b1996a2941913492e3097218cf5b43a5bdb750725bca5fd3cf"
+    );
+}
+
+#[test]
+fn preview_matches_what_rescue_does() {
+    let fx = Fx::new();
+    fx.open_position();
+    fx.arm_with(100 * S7, 150 * S7);
+    fx.set_collateral_price(3_000);
+    let plan = fx.sentinel.preview_rescue(&fx.owner);
+    fx.sentinel.rescue(&fx.owner);
+    let st = fx.sentinel.state(&fx.owner);
+    assert_eq!(plan.total, st.spent);
+    assert_eq!(plan.advance, st.owed);
+    assert_eq!(plan.total, plan.from_buffer + plan.advance);
+    assert_eq!(plan.fee, plan.from_buffer / 100);
+    assert!(plan.hf_before < 13_000_000);
+}

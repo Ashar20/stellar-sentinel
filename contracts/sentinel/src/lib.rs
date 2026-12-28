@@ -135,6 +135,19 @@ pub struct Policy {
     pub expires_at: u64,
 }
 
+/// What a rescue would do right now (used by `rescue` and by guardians deciding whether to act).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RescuePlan {
+    pub hf_before: i128,
+    pub total: i128,
+    pub from_buffer: i128,
+    /// Part of `total` the guardian would put up from its own funds.
+    pub advance: i128,
+    /// Fee the guardian would earn, paid from the buffer.
+    pub fee: i128,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Config {
@@ -614,53 +627,14 @@ impl Sentinel {
         }
 
         let me = env.current_contract_address();
-        let (c_eff, l_eff) = effective_values(&env, &s)?;
-        let hf_before = ratio(c_eff, l_eff);
-        if hf_before >= s.trigger_hf {
-            return Err(Error::PositionHealthy);
-        }
-
+        let plan = plan_rescue(&env, &s, &st, &p)?;
+        let RescuePlan { hf_before, total, from_buffer, advance, fee } = plan;
         // rolling 24 h spending window, opened by the first rescue
         if st.window_start == 0 || now >= st.window_start + DAY {
             st.window_start = now;
             st.spent = 0;
         }
-        let cap_left = s.daily_cap - st.spent;
-        if cap_left <= 0 {
-            return Err(Error::DailyCapReached);
-        }
-
-        // Effective liability that must go away so that c_eff / l_new == target.
-        let l_target = c_eff * SCALAR_7 / s.target_hf;
-        let l_cut = l_eff - l_target;
-        if l_cut <= 0 {
-            return Err(Error::NothingToRepay);
-        }
-
         let pool = PoolClient::new(&env, &s.pool);
-        let reserve = pool.get_reserve(&s.debt_asset);
-        let price = price_of(&env, &s.feed, &s.debt_asset, s.max_price_age)?;
-        // debt value to repay = l_cut * l_factor, converted into asset units
-        let value = l_cut * reserve.config.l_factor as i128 / SCALAR_7;
-        let mut want = value * reserve.scalar / price;
-        let owed_pool = owed_debt(&env, &s);
-        if want > owed_pool {
-            want = owed_pool;
-        }
-        if want > cap_left {
-            want = cap_left;
-        }
-        // first line: the owner's buffer (the fee comes out of it too)
-        let max_by_buffer = st.buffer * BPS / (BPS + s.fee_bps as i128);
-        let from_buffer = if want < max_by_buffer { want } else { max_by_buffer };
-        // second line: the guardian's own funds, up to the quoted limit still unused
-        let room = (p.advance_cap - st.owed).max(0);
-        let rest = want - from_buffer;
-        let advance = if rest < room { rest } else { room };
-        let total = from_buffer + advance;
-        if total <= 0 {
-            return Err(Error::NothingToRepay);
-        }
 
         let token = TokenClient::new(&env, &s.debt_asset);
         if advance > 0 {
@@ -681,7 +655,6 @@ impl Sentinel {
             ],
         );
 
-        let fee = from_buffer * s.fee_bps as i128 / BPS;
         if fee > 0 {
             token.transfer(&me, &guardian, &fee);
         }
@@ -818,9 +791,21 @@ impl Sentinel {
         stake_of(&env, &guardian)
     }
 
+    /// What `rescue` would do right now, without doing it.
+    pub fn preview_rescue(env: Env, owner: Address) -> Result<RescuePlan, Error> {
+        let s = require_settings(&env, &owner)?;
+        let st = load_state(&env, &owner);
+        let p = load_policy(&env, &owner).ok_or(Error::NoGuardian)?;
+        plan_rescue(&env, &s, &st, &p)
+    }
+
     /// Stake currently locked as bonds.
     pub fn locked_of(env: Env, guardian: Address) -> i128 {
         locked_of(&env, &guardian)
+    }
+
+    pub fn get_config(env: Env) -> Config {
+        config(&env)
     }
 
     pub fn policy(env: Env, owner: Address) -> Option<Policy> {
@@ -866,6 +851,57 @@ fn effective_values(env: &Env, s: &Settings) -> Result<(i128, i128), Error> {
         l_eff += value * SCALAR_7 / r.config.l_factor as i128;
     }
     Ok((c_eff, l_eff))
+}
+
+/// Work out a rescue: how much to repay, from which funds, and the fee. Nothing is changed.
+fn plan_rescue(env: &Env, s: &Settings, st: &State, p: &Policy) -> Result<RescuePlan, Error> {
+    let now = env.ledger().timestamp();
+    let (c_eff, l_eff) = effective_values(env, s)?;
+    let hf_before = ratio(c_eff, l_eff);
+    if hf_before >= s.trigger_hf {
+        return Err(Error::PositionHealthy);
+    }
+    let spent = if st.window_start == 0 || now >= st.window_start + DAY {
+        0
+    } else {
+        st.spent
+    };
+    let cap_left = s.daily_cap - spent;
+    if cap_left <= 0 {
+        return Err(Error::DailyCapReached);
+    }
+    // Effective liability that must go away so that c_eff / l_new == target.
+    let l_target = c_eff * SCALAR_7 / s.target_hf;
+    let l_cut = l_eff - l_target;
+    if l_cut <= 0 {
+        return Err(Error::NothingToRepay);
+    }
+    let pool = PoolClient::new(env, &s.pool);
+    let reserve = pool.get_reserve(&s.debt_asset);
+    let price = price_of(env, &s.feed, &s.debt_asset, s.max_price_age)?;
+    // debt value to repay = l_cut * l_factor, converted into asset units
+    let value = l_cut * reserve.config.l_factor as i128 / SCALAR_7;
+    let mut want = value * reserve.scalar / price;
+    let owed_pool = owed_debt(env, s);
+    if want > owed_pool {
+        want = owed_pool;
+    }
+    if want > cap_left {
+        want = cap_left;
+    }
+    // first line: the owner's buffer (the fee comes out of it too)
+    let max_by_buffer = st.buffer * BPS / (BPS + s.fee_bps as i128);
+    let from_buffer = if want < max_by_buffer { want } else { max_by_buffer };
+    // second line: the guardian's own funds, up to the quoted limit still unused
+    let room = (p.advance_cap - st.owed).max(0);
+    let rest = want - from_buffer;
+    let advance = if rest < room { rest } else { room };
+    let total = from_buffer + advance;
+    if total <= 0 {
+        return Err(Error::NothingToRepay);
+    }
+    let fee = from_buffer * s.fee_bps as i128 / BPS;
+    Ok(RescuePlan { hf_before, total, from_buffer, advance, fee })
 }
 
 /// Most a guardian could repay right now: what is left of the cap, and what the buffer

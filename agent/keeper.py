@@ -1,0 +1,77 @@
+"""The keeper: watches a position and, when the policy engine says so, rescues it."""
+import json
+import time
+
+from .chain import S7, ChainError, key_address, send, usdc, view
+from .policy import ACT, WAIT, Params, decide
+
+LEDGER = "agent-ledger.jsonl"
+
+
+def record(path: str, **row):
+    row["t"] = int(time.time())
+    with open(path, "a") as f:
+        f.write(json.dumps(row) + "\n")
+
+
+def tick(*, contract, owner, key, token, ledger=LEDGER, params=Params(), echo=print) -> dict:
+    me = key_address(key)
+    policy = view(contract, key, "policy", owner=owner)
+    if not policy or policy["guardian"] != me:
+        echo("no active policy for this guardian; nothing to do")
+        return dict(action="none")
+    settings = view(contract, key, "settings", owner=owner)
+    state = view(contract, key, "state", owner=owner)
+    hf = int(view(contract, key, "health", owner=owner)) / S7
+    trigger = int(settings["trigger_hf"]) / S7
+    try:
+        p = view(contract, key, "preview_rescue", owner=owner)
+        plan = dict(total=usdc(p["total"]), advance=usdc(p["advance"]), fee=usdc(p["fee"]))
+    except ChainError:
+        plan = None
+    free = usdc(view(token, key, "balance", id=me))
+    slash_bps = int(view(contract, key, "get_config")["slash_bps"])
+    d = decide(hf=hf, trigger=trigger, plan=plan, guardian_free=free, bond=usdc(policy["bond"]),
+               slash_bps=slash_bps, params=params)
+    echo(f"health {hf:.4f} (trigger {trigger:.4f}) -> {d.name}: {'; '.join(d.reasons)}")
+    link = ""
+    if d.code != WAIT:
+        try:
+            send(contract, key, "log_decision", guardian=me, owner=owner, code=d.code, memo=d.memo())
+        except ChainError as e:
+            echo(f"could not log the decision: {e}")
+    if d.code == ACT:
+        link = send(contract, key, "rescue", owner=owner)
+        echo(f"rescue sent {link}")
+    record(ledger, kind=d.name, hf=hf, plan=plan, net_act=d.net_act, link=link, reasons=d.reasons)
+    return dict(action=d.name, link=link)
+
+
+def watch(*, once=False, interval=15, **kw):
+    while True:
+        try:
+            tick(**kw)
+        except Exception as e:  # a stale price or RPC hiccup must not kill the keeper
+            print("check failed:", e)
+        if once:
+            return
+        time.sleep(interval)
+
+
+def summary(path: str = LEDGER) -> dict:
+    """Profit and loss from the local ledger of what the keeper did."""
+    acts = refused = 0
+    fees = advances = 0.0
+    try:
+        for line in open(path):
+            r = json.loads(line)
+            if r["kind"] == "act":
+                acts += 1
+                if r.get("plan"):
+                    fees += r["plan"]["fee"]
+                    advances += r["plan"]["advance"]
+            elif r["kind"].startswith("refuse"):
+                refused += 1
+    except FileNotFoundError:
+        pass
+    return dict(rescues=acts, refused=refused, fees_earned=round(fees, 4), advances_made=round(advances, 4))
