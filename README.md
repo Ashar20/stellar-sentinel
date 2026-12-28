@@ -6,7 +6,7 @@
 - Lending pool it protects: Blend testnet pool [`CCEBVDYM…HGF`](https://stellar.expert/explorer/testnet/contract/CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF)
 - Live site: [stellar-sentinel-sooty.vercel.app](https://stellar-sentinel-sooty.vercel.app) · [guardian ledger](https://stellar-sentinel-sooty.vercel.app/dashboard.html) · [pitch deck](https://stellar-sentinel-sooty.vercel.app/pitch/)
 - Run it: `./scripts/demo.sh` (one command, about 8 minutes, no wallet or secrets needed: it creates throwaway testnet accounts)
-- The key transactions from a reference run (20 of the run's transactions, with the `Decision`, `Rescued` and `Slashed` events in [`web/events.json`](web/events.json)): [`evidence.json`](https://github.com/Ashar20/stellar-sentinel/blob/82fed2149ce14a067b9f0ecdd3fbdd7c9c480a6f/evidence.json)
+- The key transactions from a reference run (20 of the run's transactions, with the `Decision`, `Rescued` and `Slashed` events in [`web/events.json`](web/events.json)): [`evidence.json`](https://github.com/Ashar20/stellar-sentinel/blob/0e448906441bf44443639e88388c4a2d8574b050/evidence.json)
 
 ## The problem
 
@@ -113,9 +113,9 @@ Hand check at 4,000: collateral 0.5 × 4,000 × 0.85 = 1,700; debt 1,000 ÷ 0.95
 The guardian's advance is pulled with a token allowance the guardian grants the contract, because its
 exact size depends on interest accrued in the ledger the transaction lands in.
 
-Source: [`contracts/sentinel/src/lib.rs`](https://github.com/Ashar20/stellar-sentinel/blob/82fed2149ce14a067b9f0ecdd3fbdd7c9c480a6f/contracts/sentinel/src/lib.rs),
-tests: [`contracts/sentinel/src/test.rs`](https://github.com/Ashar20/stellar-sentinel/blob/82fed2149ce14a067b9f0ecdd3fbdd7c9c480a6f/contracts/sentinel/src/test.rs).
-Agent: [`agent/`](https://github.com/Ashar20/stellar-sentinel/tree/82fed2149ce14a067b9f0ecdd3fbdd7c9c480a6f/agent) (`ed25519.py` signing, `market.py` quotes,
+Source: [`contracts/sentinel/src/lib.rs`](https://github.com/Ashar20/stellar-sentinel/blob/0e448906441bf44443639e88388c4a2d8574b050/contracts/sentinel/src/lib.rs),
+tests: [`contracts/sentinel/src/test.rs`](https://github.com/Ashar20/stellar-sentinel/blob/0e448906441bf44443639e88388c4a2d8574b050/contracts/sentinel/src/test.rs).
+Agent: [`agent/`](https://github.com/Ashar20/stellar-sentinel/tree/0e448906441bf44443639e88388c4a2d8574b050/agent) (`ed25519.py` signing, `market.py` quotes,
 `policy.py` decisions, `keeper.py` watch loop, `chain.py` CLI and message encoding).
 
 ## Limits
