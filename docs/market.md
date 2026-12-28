@@ -47,8 +47,9 @@ that price too high lose quotes to others. That is the market.
 2. **Secured advances.** Make the advance a lien on the owner's buffer and collateral so it is repaid
    from them first, instead of relying on the owner calling `repay_advance`.
 3. **Isolated positions per borrower.** One contract now serves many borrowers with a ledger of each
-   owner's share, but Blend still sees one combined position and would liquidate it together. A factory
-   that gives each borrower their own position (and a shared guardian-stake vault) would remove that.
+   owner's share and charges any Blend liquidation to the weakest owners first, but Blend still sees one
+   combined position and would liquidate it together. A factory that gives each borrower their own
+   position (and a shared guardian-stake vault) would remove that.
 4. **A live oracle.** Point `feed` at Reflector (a settings change); the demo uses a feed we control to
    stage a price fall.
 5. **Demand.** Talk to Blend borrowers and pool operators, and measure how often liquidations

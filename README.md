@@ -2,7 +2,7 @@
 
 **A guardian market that protects your Blend loan from liquidation. Buy cover from a signed quote, with the guardian's money on the line.**
 
-- Contract (testnet): [`CCCSIUPSIAN4LXK44QSMFB6PF3BNY644IMPT5BXUQ354XGAYDZPNJPC5`](https://stellar.expert/explorer/testnet/contract/CCCSIUPSIAN4LXK44QSMFB6PF3BNY644IMPT5BXUQ354XGAYDZPNJPC5)
+- Contract (testnet): [`CDXT4ZMFHAX256D5UIQKPLN2VXSVDCWCPS7DQ7GORXQR5N2OERNXWBVO`](https://stellar.expert/explorer/testnet/contract/CDXT4ZMFHAX256D5UIQKPLN2VXSVDCWCPS7DQ7GORXQR5N2OERNXWBVO)
 - Lending pool it protects: Blend testnet pool [`CCEBVDYM…HGF`](https://stellar.expert/explorer/testnet/contract/CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF)
 - Live site: [stellar-sentinel-sooty.vercel.app](https://stellar-sentinel-sooty.vercel.app) · [guardian ledger](https://stellar-sentinel-sooty.vercel.app/dashboard.html) · [pitch deck](https://stellar-sentinel-sooty.vercel.app/pitch/)
 - Run it: `./scripts/demo.sh` (one command, about 10 minutes, no wallet or secrets needed: it creates throwaway testnet accounts)
@@ -82,7 +82,7 @@ an explorer link for every step and saves the contract's events to `evidence/las
 Each run deploys a fresh contract. If Blend's faucet is down, the same run is saved in
 [`evidence/reference-run.txt`](evidence/reference-run.txt) and [`evidence.json`](evidence.json).
 
-Tests: `cargo test` (44 contract tests, mock pool and feed) and
+Tests: `cargo test` (50 contract tests, mock pool and feed) and
 `python3 -m unittest discover -s agent/tests` (22 agent tests, including the RFC 8032 signing vectors).
 The Rust and Python sides share test vectors for the quote's address encoding.
 
@@ -91,11 +91,12 @@ The Rust and Python sides share test vectors for the quote's address encoding.
 | Step | Result |
 |---|---|
 | Borrowed 1,000 USDC against 0.5 wETH | health 1.6150 |
-| Quotes | aurora 5.50 USDC (bond 20, advance up to 80), basalt 8.10 (bond 30, advance up to 120), cinder declined (trigger under its minimum). Cheapest bought |
+| Quotes | aurora 5.48 USDC (bond 20, advance up to 80), basalt 8.08 (bond 30, advance up to 120), cinder declined (trigger under its minimum). Cheapest bought |
 | Second borrower on the same contract: 4000 XLM, 400 USDC borrowed; tries to take the first borrower's collateral | health 3.5910; refused with `NotYours` |
+| Ledger check: the owner-by-owner ledger vs Blend's own record of the contract's position | adds up: yes |
 | Test price: wETH 4,000 → 3,000 | health 1.2113 |
-| Policy engine: act. Rescue repaid 192.49 USDC: 118.81 from the buffer, 73.68 advanced by the guardian, fee 1.19 | health 1.5000; second borrower still 3.5910 |
-| Owner repays the advance | 73.68 USDC back to the guardian |
+| Policy engine: act. Rescue repaid 192.49 USDC: 118.81 from the buffer, 73.67 advanced by the guardian, fee 1.19 | health 1.5000; second borrower still 3.5910 |
+| Owner repays the advance | 73.67 USDC back to the guardian |
 | Test price: wETH → 2,400, guardian silent, flagged, slashed after its 60 s deadline | 10 USDC of its bond to the owner |
 | Clean-up: both owners repay their remaining Blend debt (the contract refunds the excess) and withdraw their collateral | positions closed, shared pool left as found |
 
@@ -125,8 +126,8 @@ Agent: [`agent/`](https://github.com/Ashar20/stellar-sentinel/tree/0eaea3f4654f6
 
 ## Limits
 
-- Borrowers on one contract share one Blend position. The contract keeps each owner's share separately and refuses to let an owner borrow against, withdraw or repay what is not theirs, and it checks every owner's health on their own share. But Blend itself liquidates the combined position, so if the price fell past every guardian's reach, a Blend liquidation would hit all owners on that contract together. The pool and the price feed are fixed when the contract is deployed (not chosen by each owner), so no owner can point their rules at a feed that overstates their collateral.
-- Blend's own liquidation auctions change the position without going through this contract, so the ledger would then differ from the pool. Demo and tests do not cover that case.
+- Borrowers on one contract share one Blend position, and Blend liquidates it as one. The contract cannot stop that, and it cannot turn one owner's collateral into the debt asset to pay that owner's debt. What it does: every call first compares its owner-by-owner ledger with what Blend holds for it, and if Blend took collateral or cleared debt, the ledger is corrected before anything else runs. Collateral taken from a reserve is charged to the weakest owners holding that reserve first, so a healthier owner loses that asset only once the weaker ones have none left. Debt cleared is credited in proportion to the collateral value each owner lost. A price fall past every guardian's reach can therefore still cost owners who hold the same collateral as the weakest one. Full isolation needs one Blend position per borrower (a factory), which is listed under next steps.
+- The liquidation path is tested only against the mock pool (6 unit tests: weakest owner first, spill to the next owner, ledger adds up to the pool, calls catch up first, no change when nothing happened). The shared testnet pool uses its own price oracle, so the demo cannot push it into a real liquidation. The demo does check on testnet that the ledger adds up to Blend's own record of the position. One contract serves at most 32 owners, because the ledger is brought in line by walking them.
 - The price source is the feed fixed at deployment; a quote is signed against each owner's settings. Slash size is a fraction of the bond, not of the loan.
 - A guardian's advance is an unsecured loan to the owner until repaid. While it is owed the contract refuses the owner's `borrow`, `withdraw_collateral` and `withdraw_buffer`, but it cannot force repayment; the guardian's policy engine prices that risk, and the contract caps it at the quoted limit.
 - Testnet only, not audited.

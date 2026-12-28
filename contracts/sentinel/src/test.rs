@@ -39,6 +39,14 @@ impl MockPool {
         env.storage().instance().set(&PoolKey::DebtBalance, &0i128);
     }
 
+    /// A liquidation fill: the pool takes collateral and clears debt without the position holder acting.
+    pub fn liquidate(env: Env, coll_taken: i128, debt_cleared: i128) {
+        let c: i128 = env.storage().instance().get(&PoolKey::CollBalance).unwrap();
+        let d: i128 = env.storage().instance().get(&PoolKey::DebtBalance).unwrap();
+        env.storage().instance().set(&PoolKey::CollBalance, &(c - coll_taken));
+        env.storage().instance().set(&PoolKey::DebtBalance, &(d - debt_cleared));
+    }
+
     pub fn get_reserve_list(env: Env) -> Vec<Address> {
         let coll: Address = env.storage().instance().get(&PoolKey::Coll).unwrap();
         let debt: Address = env.storage().instance().get(&PoolKey::Debt).unwrap();
@@ -1023,4 +1031,113 @@ fn the_owner_can_close_the_position_completely() {
     fx.sentinel.repay(&fx.owner, &(1_500 * S7));
     fx.sentinel.withdraw_collateral(&fx.owner, &fx.coll, &(S7 / 2));
     assert_eq!(TokenClient::new(&fx.env, &fx.coll).balance(&fx.owner), 10 * S7);
+}
+
+
+// ------------------------------------------------ Blend liquidates the shared position
+
+impl<'a> Fx<'a> {
+    /// A: 0.5 collateral, 1000 borrowed (weaker). B: 0.5 collateral, 500 borrowed (healthier).
+    fn two_owners_one_weaker(&self) -> Address {
+        self.open_position();
+        let b = self.second_owner();
+        self.sentinel.deposit_collateral(&b, &self.coll, &(S7 / 2));
+        self.sentinel.borrow(&b, &(500 * S7));
+        b
+    }
+
+    fn liquidate(&self, coll_taken: i128, debt_cleared: i128) {
+        crate::test::MockPoolClient::new(&self.env, &self.pool).liquidate(&coll_taken, &debt_cleared);
+    }
+
+    fn coll_of(&self, o: &Address) -> i128 {
+        self.sentinel.position_of(o).collateral.get(0).unwrap_or(0)
+    }
+
+    fn debt_of(&self, o: &Address) -> i128 {
+        self.sentinel.position_of(o).liabilities.get(1).unwrap_or(0)
+    }
+}
+
+#[test]
+fn a_liquidation_is_charged_to_the_weaker_owner_first() {
+    let fx = Fx::new();
+    let b = fx.two_owners_one_weaker();
+    // Blend takes 0.2 collateral and clears 600 of the debt. The contract did not act.
+    fx.liquidate(S7 / 5, 600 * S7);
+    fx.sentinel.reconcile(&b);
+    // A is the weaker one: A's collateral pays, A's debt is cleared. B is untouched.
+    assert_eq!(fx.coll_of(&fx.owner), S7 / 2 - S7 / 5);
+    assert_eq!(fx.debt_of(&fx.owner), 400 * S7);
+    assert_eq!(fx.coll_of(&b), S7 / 2);
+    assert_eq!(fx.debt_of(&b), 500 * S7);
+}
+
+#[test]
+fn a_bigger_liquidation_spills_to_the_healthier_owner_only_after_the_weaker_one_is_empty() {
+    let fx = Fx::new();
+    let b = fx.two_owners_one_weaker();
+    // 0.7 taken: A's 0.5 goes first, then 0.2 of B's. 1200 of debt cleared in proportion to value lost.
+    fx.liquidate(7 * S7 / 10, 1_200 * S7);
+    fx.sentinel.reconcile(&fx.owner);
+    assert_eq!(fx.coll_of(&fx.owner), 0);
+    assert_eq!(fx.coll_of(&b), 3 * S7 / 10);
+    let (da, db) = (fx.debt_of(&fx.owner), fx.debt_of(&b));
+    assert_eq!(da + db, 1_500 * S7 - 1_200 * S7, "debt still owed adds up");
+    // A lost 5/7 of the collateral value, so A is credited about 5/7 of the debt cleared
+    assert!(1_000 * S7 - da > 850 * S7 && 1_000 * S7 - da < 860 * S7, "A cleared {}", 1_000 * S7 - da);
+}
+
+#[test]
+fn the_ledger_always_adds_up_to_the_pool_after_a_liquidation() {
+    let fx = Fx::new();
+    let b = fx.two_owners_one_weaker();
+    fx.liquidate(3 * S7 / 10, 777 * S7 + 12_345);
+    fx.sentinel.reconcile(&b);
+    let sum_c = fx.coll_of(&fx.owner) + fx.coll_of(&b);
+    let sum_d = fx.debt_of(&fx.owner) + fx.debt_of(&b);
+    let live = crate::test::MockPoolClient::new(&fx.env, &fx.pool).get_positions(&fx.sentinel.address);
+    assert_eq!(sum_c, live.collateral.get(0).unwrap_or(0));
+    assert_eq!(sum_d, live.liabilities.get(1).unwrap_or(0));
+    assert_eq!(fx.sentinel.totals().collateral.get(0).unwrap_or(0), sum_c);
+    assert_eq!(fx.sentinel.totals().liabilities.get(1).unwrap_or(0), sum_d);
+}
+
+#[test]
+fn every_call_catches_up_with_a_liquidation_first() {
+    let fx = Fx::new();
+    let b = fx.two_owners_one_weaker();
+    fx.liquidate(7 * S7 / 10, 1_200 * S7); // wipes A, takes 0.2 from B
+    // B tries to withdraw the 0.5 B used to have: B now has 0.3 and still owes debt, so this is refused
+    assert!(fx.sentinel.try_withdraw_collateral(&b, &fx.coll, &(S7 / 2)).is_err());
+    // a rescue plan for B is computed from what B really has left
+    assert_eq!(fx.coll_of(&b), 3 * S7 / 10);
+    // A, wiped out, cannot take anything out either
+    assert_eq!(
+        fx.sentinel.try_withdraw_collateral(&fx.owner, &fx.coll, &(S7 / 100)),
+        Err(Ok(Error::NotYours))
+    );
+}
+
+#[test]
+fn no_liquidation_means_no_change() {
+    let fx = Fx::new();
+    let b = fx.two_owners_one_weaker();
+    let (ca, da, cb, db) = (fx.coll_of(&fx.owner), fx.debt_of(&fx.owner), fx.coll_of(&b), fx.debt_of(&b));
+    fx.sentinel.reconcile(&b);
+    fx.sentinel.reconcile(&fx.owner);
+    assert_eq!((ca, da, cb, db), (fx.coll_of(&fx.owner), fx.debt_of(&fx.owner), fx.coll_of(&b), fx.debt_of(&b)));
+}
+
+#[test]
+fn one_contract_serves_a_bounded_number_of_owners() {
+    let fx = Fx::new(); // one owner already
+    for _ in 0..31 {
+        fx.second_owner();
+    }
+    let extra = Address::generate(&fx.env);
+    assert_eq!(
+        fx.sentinel.try_open(&extra, &fx.default_settings()),
+        Err(Ok(Error::TooManyOwners))
+    );
 }
