@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 
 NET=testnet
 RUN=$(date +%s)
-OWNER_KEY="sentinel-owner-$RUN"
+OWNER_KEY="sentinel-owner-$RUN"; B_KEY="sentinel-second-$RUN"
 GA_KEY="sentinel-aurora-$RUN"; GB_KEY="sentinel-basalt-$RUN"; GC_KEY="sentinel-cinder-$RUN"
 FAUCET=https://ewqw4hx7oa.execute-api.us-east-1.amazonaws.com
 ISSUER=GATALTGTWIOT6BUDBCZM3Q4OQ4BO2COLOAZ7IYSKPLC2PMSOPPGF5V56   # issuer of the Blend testnet test tokens
@@ -43,10 +43,11 @@ L0=$(curl -s https://soroban-testnet.stellar.org -H 'content-type: application/j
 mkdir -p evidence; : > evidence/agent-ledger.jsonl
 
 say "2/10  Create four throwaway testnet accounts: an owner and three guardians"
-for K in "$OWNER_KEY" "$GA_KEY" "$GB_KEY" "$GC_KEY"; do stellar keys generate "$K" --network $NET --fund 2>&1 | quiet | tail -1; done
+for K in "$OWNER_KEY" "$B_KEY" "$GA_KEY" "$GB_KEY" "$GC_KEY"; do stellar keys generate "$K" --network $NET --fund 2>&1 | quiet | tail -1; done
 OWNER=$(stellar keys address "$OWNER_KEY" 2>/dev/null); GA=$(stellar keys address "$GA_KEY" 2>/dev/null)
 GB=$(stellar keys address "$GB_KEY" 2>/dev/null); GC=$(stellar keys address "$GC_KEY" 2>/dev/null)
-echo "   owner    $OWNER"; echo "   aurora   $GA"; echo "   basalt   $GB"; echo "   cinder   $GC"
+B=$(stellar keys address "$B_KEY" 2>/dev/null)
+echo "   owner    $OWNER"; echo "   second   $B (a second borrower on the same contract)"; echo "   aurora   $GA"; echo "   basalt   $GB"; echo "   cinder   $GC"
 
 say "3/10  Take one drop from Blend's public testnet faucet (1000 USDC, 0.5 wETH)"
 curl -s -m 30 "$FAUCET/getAssets?userId=$OWNER" > "/tmp/sentinel-faucet-$RUN.b64"
@@ -61,7 +62,7 @@ call "$FEED" "$OWNER_KEY" set_data --admin "$OWNER" --base '{"Other":"USD"}' \
 setprice() { call "$FEED" "$OWNER_KEY" set_price_stable --prices "[\"$S7\",\"4200000\",\"$(( $1 * S7 ))\",\"650000000000\"]" 2>&1 | link "$2" sim; }
 setprice 4000 "test feed price set (wETH 4000)"
 SENT=$(stellar contract deploy --wasm target/wasm32v1-none/release/sentinel.wasm --source "$OWNER_KEY" --network $NET -- \
-  --owner "$OWNER" --stake_token $USDC --min_stake $((10*S7)) --slash_bps 5000 --min_deadline_secs 60 2>&1 | grep -E '^C[A-Z0-9]{55}$' | tail -1)
+  --stake_token $USDC --min_stake $((10*S7)) --slash_bps 5000 --min_deadline_secs 60 --pool $POOL --feed $FEED 2>&1 | grep -E '^C[A-Z0-9]{55}$' | tail -1)
 echo "   feed     $FEED"; echo "   sentinel $SENT"
 
 say "5/10  Open a REAL position in the Blend pool through Sentinel: 0.5 wETH collateral, borrow 1000 USDC"
@@ -69,6 +70,15 @@ call $SENT "$OWNER_KEY" open --owner "$OWNER" --settings "{\"pool\":\"$POOL\",\"
 call $SENT "$OWNER_KEY" deposit_collateral --owner "$OWNER" --asset $WETH --amount $((S7/2)) 2>&1 | link "deposit 0.5 wETH collateral into Blend via Sentinel"
 call $SENT "$OWNER_KEY" borrow --owner "$OWNER" --amount $((1000*S7)) 2>&1 | link "borrow 1000 USDC from Blend via Sentinel"
 H0=$(hf "$(read_ $SENT health --owner "$OWNER")"); echo "   health: $H0"
+
+say "5b/10  A second borrower uses the SAME contract: 4000 XLM collateral, 400 USDC borrowed (their own position, their own rules)"
+SET="{\"pool\":\"$POOL\",\"feed\":\"$FEED\",\"debt_asset\":\"$USDC\",\"trigger_hf\":\"13000000\",\"target_hf\":\"15000000\",\"daily_cap\":\"$((500*S7))\",\"fee_bps\":100,\"max_price_age\":3600}"
+call $SENT "$B_KEY" open --owner "$B" --settings "$SET" 2>&1 | link "second borrower opens a position on the same contract"
+call $SENT "$B_KEY" deposit_collateral --owner "$B" --asset $XLM --amount $((4000*S7)) 2>&1 | link "second borrower deposits 4000 XLM"
+call $SENT "$B_KEY" borrow --owner "$B" --amount $((400*S7)) 2>&1 | link "second borrower borrows 400 USDC"
+HB0=$(hf "$(read_ $SENT health --owner "$B")"); echo "   second borrower health: $HB0"
+echo "   the second borrower tries to withdraw the first borrower's wETH collateral (must be refused):"
+stellar contract invoke --id $SENT --source "$B_KEY" --network $NET --send no -- withdraw_collateral --owner "$B" --asset $WETH --amount $((S7/100)) 2>&1 | grep -o "Error(Contract, #[0-9]*)" | head -1 | sed 's/^/   refused: /'
 
 say "6/10  Three guardians stake 50 USDC each and register a quote key"
 i=0
@@ -96,6 +106,7 @@ H1=$(hf "$(read_ $SENT health --owner "$OWNER")"); echo "   health after drop: $
 OUT=$($AG keeper --contract $SENT --owner "$OWNER" --key "$WIN_KEY" --token $USDC --once --ledger evidence/agent-ledger.jsonl 2>&1) || { echo "$OUT"; exit 1; }
 echo "$OUT" | sed 's/^/   /'; echo "$OUT" | rec "guardian keeper rescue (buffer first, then advance)"
 H2=$(hf "$(read_ $SENT health --owner "$OWNER")"); echo "   health after rescue: $H2"
+HB1=$(hf "$(read_ $SENT health --owner "$B")"); echo "   second borrower health after the first one's rescue: $HB1 (was $HB0)"
 OWED=$(read_ $SENT state --owner "$OWNER" | python3 -c 'import sys,json;print(json.loads(sys.stdin.read())["owed"])')
 echo "   advance the owner now owes the guardian: $(python3 -c "print(int($OWED)/1e7)") USDC"
 call $SENT "$OWNER_KEY" repay_advance --owner "$OWNER" --amount "$OWED" 2>&1 | link "owner repays the guardian's advance"
@@ -110,6 +121,8 @@ echo "   guardian stake left: $(python3 -c "print(int($(read_ $SENT stake_of --g
 say "Clean up: the owner repays the remaining debt and takes the collateral back, so the shared pool is left as it was found"
 call $SENT "$OWNER_KEY" repay --owner "$OWNER" --amount $((1200*S7)) 2>&1 | link "owner repays the remaining Blend debt (excess is returned)"
 call $SENT "$OWNER_KEY" withdraw_collateral --owner "$OWNER" --asset $WETH --amount $((S7/2)) 2>&1 | link "owner withdraws the collateral"
+call $SENT "$B_KEY" repay --owner "$B" --amount $((500*S7)) 2>&1 | link "second borrower repays their Blend debt (excess is returned)"
+call $SENT "$B_KEY" withdraw_collateral --owner "$B" --asset $XLM --amount $((4000*S7)) 2>&1 | link "second borrower withdraws their XLM"
 
 say "10/10  Done. Save the on-chain log and the run record"
 stellar events --id $SENT --network $NET --start-ledger $L0 --output json 2>/dev/null | python3 -c '
@@ -122,7 +135,7 @@ for l in sys.stdin:
         except Exception: pass
 json.dump(ev, open("evidence/last-events.json", "w"), indent=1)
 print("   %d contract events saved to evidence/last-events.json" % len(ev))'
-SENT=$SENT FEED=$FEED POOL=$POOL OWNER=$OWNER WIN=$WIN H0=$H0 H1=$H1 H2=$H2 TXLOG=$TXLOG python3 scripts/make_evidence.py
+SENT=$SENT FEED=$FEED POOL=$POOL OWNER=$OWNER SECOND=$B WIN=$WIN H0=$H0 H1=$H1 H2=$H2 HB0=$HB0 HB1=$HB1 TXLOG=$TXLOG python3 scripts/make_evidence.py
 echo "   Sentinel contract: https://stellar.expert/explorer/testnet/contract/$SENT"
 echo "   Blend pool:        https://stellar.expert/explorer/testnet/contract/$POOL"
 echo "   Keeper ledger:     $($AG ledger | tr -d '\n ')"
