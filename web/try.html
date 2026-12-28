@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Try Sentinel: rescue math and on-chain run</title>
 <meta name="description" content="A staked guardian that saves your Blend loan from liquidation, inside rules you set. Live on Stellar testnet.">
+<link rel="stylesheet" href="site.css">
 <style>
   /* Guildhall visual system: pastel paper, flat colour, 1px ink rules, no shadows or gradients. */
   :root{--bg:#f7f4ec;--panel:#fffdf8;--inset:#efeadc;--line:#d9d3c3;--ink:#26262b;--mute:#66655e;
@@ -57,12 +58,14 @@
   .log{font-size:13.5px;min-height:44px;margin-top:12px}
   .ev a{text-decoration:none;border-bottom:1px dotted var(--mute)}
   .sim-row td:first-child:after{content:" (simulated)";color:var(--warn)}
+  ol.steps li{display:list-item;border:0;padding:0;background:none;border-radius:0;grid-template-columns:none}
+  ol.steps li:before{content:none}
   footer{margin-top:60px;color:var(--mute);font-size:13px}
 </style>
 </head>
 <body>
+<header id="site-header"></header>
 <main>
-  <p><a href="/"><main>larr; Sentinel</a> · <a href="/pitch/">Pitch deck</a></p>
   <h1>A guardian for your Blend loan.</h1>
   <p class="lead">Sentinel holds your lending position and lets a staked guardian repay your debt just before liquidation, only inside the rules you set.</p>
   <div class="row">
@@ -113,15 +116,7 @@
     <p class="note" id="summary"></p>
   </div>
 
-  <h2>Real and simulated</h2>
-  <div class="card">
-    <table>
-      <tr><td>Blend position, borrow, repay</td><td><span class="tag real">real</span> live Blend testnet pool</td></tr>
-      <tr><td>Health factor</td><td><span class="tag real">real</span> computed on-chain from Blend's reserve data</td></tr>
-      <tr><td>Rescue, cap, fee, stake, slash</td><td><span class="tag real">real</span> enforced by the contract</td></tr>
-      <tr><td>Collateral price move</td><td><span class="tag sim">simulated</span> a feed we control stands in for a market fall; this build is not wired to a live market oracle</td></tr>
-    </table>
-  </div>
+
 
   <footer>Contract <a id="contract" href="#" class="mono"></a> on Stellar testnet. Built for Stellar Hacks: Full Orbit.</footer>
 </main>
@@ -170,5 +165,7 @@ fetch('evidence.json').then(r=>r.json()).then(e=>{
   $('contract').href='https://stellar.expert/explorer/testnet/contract/'+c;
 });
 </script>
+<script src="px.js"></script>
+<script src="nav.js"></script>
 </body>
 </html>

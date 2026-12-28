@@ -8,14 +8,7 @@
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
-<header class="nav">
-  <a class="brand" href="#top">Sentinel</a>
-  <nav>
-    <a href="#how">How it works</a><a href="#proof">Proof</a><a href="#faq">FAQ</a>
-    <a href="try.html">Try it</a><a href="pitch/">Pitch deck</a>
-    <a href="https://github.com/Ashar20/stellar-sentinel" target="_blank" rel="noopener">GitHub</a>
-  </nav>
-</header>
+<header id="site-header"></header>
 
 <section class="hero" id="top">
   <div>
@@ -28,51 +21,34 @@
       <a class="btn" href="pitch/">Pitch deck</a>
     </div>
   </div>
-  <div class="frame" aria-label="Health factor scale">
-    <svg viewBox="0 0 420 300" width="100%" role="img" aria-label="Health bar falling below the trigger, then restored by a guardian">
-      <defs><pattern id="dither" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="3" height="3" fill="#26262b" opacity=".18"/><rect x="3" y="3" width="3" height="3" fill="#26262b" opacity=".18"/></pattern></defs>
-      <rect x="0" y="0" width="420" height="300" fill="#fffdf8"/>
-      <text x="20" y="34" font-family="ui-monospace,Menlo,monospace" font-size="12" fill="#66655e">HEALTH FACTOR</text>
-      <rect x="20" y="50" width="380" height="30" fill="#efeadc" stroke="#26262b"/>
-      <rect x="20" y="50" width="150" height="30" fill="#f9d6e2" stroke="#26262b"/><rect x="20" y="50" width="150" height="30" fill="url(#dither)"/>
-      <rect x="170" y="50" width="62" height="30" fill="#fbf0bd" stroke="#26262b"/>
-      <rect x="232" y="50" width="168" height="30" fill="#cfeedd" stroke="#26262b"/>
-      <text x="20" y="102" font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#26262b">1.00 liquidation</text>
-      <text x="165" y="102" font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#26262b">1.30 trigger</text>
-      <text x="300" y="102" font-family="ui-monospace,Menlo,monospace" font-size="11" fill="#26262b">1.50 target</text>
-      <rect x="20" y="130" width="380" height="1" fill="#d9d3c3"/>
-      <g font-family="ui-sans-serif,system-ui,sans-serif" font-size="14" fill="#26262b">
-        <rect x="20" y="150" width="380" height="40" fill="#d3e6fb" stroke="#26262b"/><text x="32" y="175">Price falls: health 1.62 → 1.21</text>
-        <rect x="20" y="198" width="380" height="40" fill="#e2d9f8" stroke="#26262b"/><text x="32" y="223">Guardian repays 192.50 USDC from your buffer</text>
-        <rect x="20" y="246" width="380" height="40" fill="#cfeedd" stroke="#26262b"/><text x="32" y="271">Health restored to 1.50. Guardian earns 1%.</text>
-      </g>
-    </svg>
-  </div>
+  <div><canvas id="hero" class="pix" role="img" aria-label="A shield guards a keep while the water rises"></canvas><p class="note" style="margin-top:8px">The shield is the guardian; the coins are the buffer you fund; the gauge is health.</p></div>
 </section>
 
 <div class="ticker" aria-hidden="true"><div class="track">
-  <span>Sentinel · Stellar testnet</span><span>Soroban SDK 30</span><span>Blend v2</span><span>26 contract tests</span><span>Open source · MIT</span><span>One command demo</span><span>Real and simulated, labelled</span>
-  <span>Sentinel · Stellar testnet</span><span>Soroban SDK 30</span><span>Blend v2</span><span>26 contract tests</span><span>Open source · MIT</span><span>One command demo</span><span>Real and simulated, labelled</span>
+  <span>Sentinel · Stellar testnet</span><span>Soroban SDK 30</span><span>Blend v2</span><span>26 contract tests</span><span>Open source · MIT</span><span>One command demo</span><span>Rescue, cap, fee, stake, slash</span>
+  <span>Sentinel · Stellar testnet</span><span>Soroban SDK 30</span><span>Blend v2</span><span>26 contract tests</span><span>Open source · MIT</span><span>One command demo</span><span>Rescue, cap, fee, stake, slash</span>
 </div></div>
+
+<div class="stack"><span class="lbl">Built on</span><span class="t">Stellar testnet</span><span class="t">Soroban SDK 30</span><span class="t">Blend v2 pool</span><span class="t">SEP-40 price feeds</span><span class="t">Stellar CLI 30</span></div>
 
 <section id="problem"><div class="wrap">
   <p class="eyebrow"><b>§ 02</b> · The problem</p>
-  <p class="manifesto">Liquidation bots protect the pool. Nobody protects <mark>the borrower</mark>. You can repay by hand, but only if you are awake and watching when a price moves. Sentinel makes that response automatic, bounded by your rules, and puts a guardian&rsquo;s stake behind showing up.</p>
+  <p class="manifesto" style="max-width:48rem">Liquidation bots protect the pool. Nobody protects <mark>the borrower</mark>. You can repay by hand, but only if you are awake and watching when a price moves. Sentinel makes that response automatic, bounded by your rules, and puts a guardian&rsquo;s stake behind showing up.</p>
 </div></section>
 
 <section id="principles"><div class="wrap">
   <p class="eyebrow"><b>§ 03</b> · Three guarantees</p>
-  <h2>Bounded, staked, checkable.</h2>
-  <div class="grid3">
-    <div class="card mint"><h3>Bounded</h3><p>A rescue fires only below your trigger, only up to your target, never above your cap in 24 hours, and the guardian can touch only the buffer you funded.</p></div>
-    <div class="card sky"><h3>Staked</h3><p>A guardian posts a stake and accepts a hash of your exact rules. If they sit out an unhealthy position, anyone can slash part of the stake to you.</p></div>
-    <div class="card lilac"><h3>Checkable</h3><p>Health is computed on-chain from Blend&rsquo;s own reserve data. Every step of the reference run has a transaction you can open.</p></div>
-  </div>
+  <h2 class="section-title">Bounded, staked, checkable.</h2>
+  <ul class="cells c3">
+    <li class="cell"><canvas data-icon="bounded" data-tone="mint"></canvas><div class="top"><h3>Bounded</h3><span>01</span></div><p>A rescue fires only below your trigger, only up to your target, never above your cap in 24 hours, and only from the buffer you funded.</p></li>
+    <li class="cell"><canvas data-icon="staked" data-tone="sky"></canvas><div class="top"><h3>Staked</h3><span>02</span></div><p>A guardian posts a stake and accepts a hash of your exact rules. If they sit out an unhealthy position, anyone can slash part of the stake to you.</p></li>
+    <li class="cell"><canvas data-icon="checkable" data-tone="lilac"></canvas><div class="top"><h3>Checkable</h3><span>03</span></div><p>Health is computed on-chain from Blend&rsquo;s own reserve data. Every step of the reference run has a transaction you can open.</p></li>
+  </ul>
 </div></section>
 
 <section id="how"><div class="wrap">
   <p class="eyebrow"><b>§ 04</b> · How it works</p>
-  <h2>Five steps, all on chain.</h2>
+  <h2 class="section-title">Five steps, all on chain.</h2>
   <ol class="steps">
     <li><div><b>Sentinel holds your position.</b> One contract serves one borrower. You deposit and borrow through it, so the Blend pool sees Sentinel as the borrower.</div></li>
     <li><div><b>You set the rules.</b> A trigger health factor, a target, a cap per 24 hours and a guardian fee.</div></li>
@@ -84,7 +60,7 @@
 
 <section id="architecture"><div class="wrap">
   <p class="eyebrow"><b>§ 05</b> · Architecture</p>
-  <h2>One contract between you and the pool.</h2>
+  <h2 class="section-title">One contract between you and the pool.</h2>
   <div class="frame">
   <svg viewBox="0 0 860 300" width="100%" role="img" aria-label="Owner, guardian and anyone interact with the Sentinel contract, which calls the Blend pool and reads a price feed">
     <g font-family="ui-sans-serif,system-ui,sans-serif" font-size="14" fill="#26262b" stroke="#26262b">
@@ -103,42 +79,36 @@
 
 <section id="proof"><div class="wrap">
   <p class="eyebrow"><b>§ 06</b> · Proof</p>
-  <h2>What ran on Stellar testnet.</h2>
-  <div class="nums">
-    <div class="num"><b id="n-before">1.2113</b><span>health after the price drop</span></div>
-    <div class="num"><b id="n-after">1.5000</b><span>health after the guardian rescue</span></div>
-    <div class="num"><b id="n-repaid">192.50</b><span>USDC repaid from the buffer</span></div>
-    <div class="num"><b id="n-slash">10</b><span>USDC slashed from an idle guardian</span></div>
-  </div>
+  <h2 class="section-title">What ran on Stellar testnet.</h2>
+  <dl class="ledger">
+    <div class="stat"><dd id="n-before">1.2113</dd><dt>health after the price drop</dt></div>
+    <div class="stat"><dd id="n-after">1.5000</dd><dt>health after the guardian rescue</dt></div>
+    <div class="stat"><dd id="n-repaid">192.50</dd><dt>USDC repaid from the buffer</dt></div>
+    <div class="stat"><dd id="n-slash">10</dd><dt>USDC slashed from an idle guardian</dt></div>
+    <div class="stat"><dd>26</dd><dt>contract tests</dt></div>
+  </dl>
   <div class="row">
     <a class="btn primary" id="l-rescue" href="try.html#evidence">Rescue transaction</a>
     <a class="btn" id="l-slash" href="try.html#evidence">Slash transaction</a>
     <a class="btn" id="l-contract" href="try.html#evidence">Contract</a>
     <a class="btn" href="try.html#evidence">All transactions</a>
   </div>
-  <h3 style="margin-top:36px">Real and simulated</h3>
-  <div class="card"><table>
-    <tr><td>Blend position, borrow, repay</td><td><span class="tag real">real</span> live Blend testnet pool</td></tr>
-    <tr><td>Health factor</td><td><span class="tag real">real</span> computed on-chain from Blend&rsquo;s reserve data</td></tr>
-    <tr><td>Rescue, cap, fee, stake, slash</td><td><span class="tag real">real</span> enforced by the contract</td></tr>
-    <tr><td>Guardian</td><td><span class="tag real">real</span> a bot watches and rescues (<code>scripts/guardian_bot.py</code>); in the demo one person runs both the owner and guardian accounts</td></tr>
-    <tr><td>Collateral price move</td><td><span class="tag sim">simulated</span> a feed we control stands in for a market fall; this build is not wired to a live market oracle</td></tr>
-  </table></div>
+  
 </div></section>
 
 <section id="audiences"><div class="wrap">
   <p class="eyebrow"><b>§ 07</b> · Who it is for</p>
-  <h2>Three roles, one contract.</h2>
-  <div class="grid3">
-    <div class="card peach"><h3>Borrowers</h3><p>You keep a leveraged position but cannot watch it all day. Set a trigger, fund a buffer, sleep.</p></div>
-    <div class="card butter"><h3>Guardians</h3><p>Run the bot, stake as a bond, earn a fee on every rescue. Your stake is the promise that you show up.</p></div>
-    <div class="card rose"><h3>Anyone</h3><p>Flag an unhealthy position and slash a guardian who did nothing. The check needs no permission.</p></div>
-  </div>
+  <h2 class="section-title">Three roles, one contract.</h2>
+  <ul class="cells c3">
+    <li class="cell"><canvas data-icon="owner" data-tone="peach"></canvas><h3>Borrowers</h3><p>You keep a leveraged position but cannot watch it all day. Set a trigger, fund a buffer, sleep.</p></li>
+    <li class="cell"><canvas data-icon="guardian" data-tone="butter"></canvas><h3>Guardians</h3><p>Run the bot, stake as a bond, earn a fee on every rescue. Your stake is the promise that you show up.</p></li>
+    <li class="cell"><canvas data-icon="anyone" data-tone="rose"></canvas><h3>Anyone</h3><p>Flag an unhealthy position and slash a guardian who did nothing. The check needs no permission.</p></li>
+  </ul>
 </div></section>
 
 <section id="faq"><div class="wrap">
   <p class="eyebrow"><b>§ 08</b> · Questions</p>
-  <h2>Straight answers.</h2>
+  <h2 class="section-title">Straight answers.</h2>
   <details><summary>Why not just repay myself?</summary><p>You can. Sentinel is for when you are not awake or not watching. It replaces your reaction time, inside limits you chose, and a guardian is paid and bonded to be on time.</p></details>
   <details><summary>Can a guardian take my money?</summary><p>A guardian can only call <code>rescue</code>, which repays your debt to Blend from the buffer you funded, only below your trigger, within your cap. The repaid amount goes to the pool, plus a fee of at most 10% you set.</p></details>
   <details><summary>Where does the price come from?</summary><p>From the feed you configure, which the guardian reviews before accepting. In this testnet build the price drop comes from a feed we control. Pointing it at a live oracle is a settings change that we have not run.</p></details>
@@ -147,7 +117,7 @@
 </div></section>
 
 <section id="cta"><div class="wrap">
-  <h2>Run it yourself in three minutes.</h2>
+  <h2 class="cta-title">Run it yourself in three minutes.</h2>
   <p>One command builds the contract, creates throwaway testnet accounts, and prints a link for every step.</p>
   <p class="mono">./scripts/demo.sh</p>
   <div class="row">
@@ -159,7 +129,11 @@
 
 <footer class="site">Sentinel · Stellar testnet · built for Stellar Hacks: Full Orbit · MIT licensed · visual system adapted from Guildhall.</footer>
 
+<script src="px.js"></script>
+<script src="nav.js"></script>
 <script>
+hero(document.getElementById('hero'));
+document.querySelectorAll('canvas[data-icon]').forEach(c=>icon(c,c.dataset.icon,c.dataset.tone));
 fetch('evidence.json').then(r=>r.json()).then(e=>{
   const b=e.explorer_base, r=e.run_1_rescue, s=e.run_2_slash;
   const set=(id,v)=>document.getElementById(id).textContent=v;
