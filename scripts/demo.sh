@@ -67,7 +67,8 @@ call $SENT "$OWNER_KEY" set_guardian --owner "$OWNER" --guardian "$GUARD" 2>&1 |
 say "7/9  wETH falls 4000 -> 3000 in the test feed; the guardian rescues the position"
 setprice 3000 | cat
 echo "   health after drop: $(hf "$(read_ $SENT health --owner "$OWNER")")"
-call $SENT "$GUARD_KEY" rescue --owner "$OWNER" 2>&1 | link
+echo "   guardian bot checks the position (scripts/guardian_bot.py)"
+./scripts/guardian_bot.py --contract $SENT --owner "$OWNER" --key "$GUARD_KEY" --once 2>&1 | grep -v "^$" | sed 's/^/   /'
 echo "   health after rescue: $(hf "$(read_ $SENT health --owner "$OWNER")")"
 
 say "8/9  wETH falls to 2400 and the guardian does nothing: anyone flags, then slashes after 60s"

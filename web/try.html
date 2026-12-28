@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try Sentinel: rescue math and on-chain run</title>
+<meta name="description" content="A staked guardian that saves your Blend loan from liquidation, inside rules you set. Live on Stellar testnet.">
+<style>
+  /* Guildhall visual system: pastel paper, flat colour, 1px ink rules, no shadows or gradients. */
+  :root{--bg:#f7f4ec;--panel:#fffdf8;--inset:#efeadc;--line:#d9d3c3;--ink:#26262b;--mute:#66655e;
+        --mint:#cfeedd;--sky:#d3e6fb;--lilac:#e2d9f8;--peach:#ffdcc9;--butter:#fbf0bd;--rose:#f9d6e2;
+        --ok:#2a6a4f;--warn:#85610c;--bad:#b0402c;--accent:#26262b;
+        --sans:"Google Sans","Google Sans Flex",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+        --mono:"Google Sans Code",ui-monospace,SFMono-Regular,Menlo,monospace}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+  main{max-width:880px;margin:0 auto;padding:56px 22px 90px}
+  h1{font-weight:400;font-size:clamp(34px,5vw,52px);line-height:1.06;margin:0 0 16px;letter-spacing:-.025em}
+  h2{font-weight:400;font-size:28px;line-height:1.1;margin:56px 0 14px;letter-spacing:-.025em}
+  p{margin:0 0 14px;color:var(--ink);max-width:40rem}
+  .lead{font-size:19px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin:22px 0 0}
+  a.btn{display:inline-block;padding:10px 15px;border:1px solid var(--ink);border-radius:3px;background:var(--panel);color:var(--ink);text-decoration:none;font-size:13px;font-weight:500;transition:background .14s}
+  a.btn:hover{background:var(--butter)}
+  a.btn.primary{background:var(--mint)}
+  a.btn.primary:hover{background:#bde6cf}
+  a{color:var(--ink);text-decoration-color:var(--ink);text-underline-offset:.2em}
+  a:hover{background:var(--butter)}
+  :focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:3px}
+  code,.mono{font-family:var(--mono);font-size:.88em}
+  .card{background:var(--panel);border:1px solid var(--ink);border-radius:4px;padding:20px}
+  ol.steps{padding-left:20px;margin:0}
+  ol.steps li{margin:0 0 10px}
+  ol.steps b{font-weight:500}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+  .tag{display:inline-block;padding:1px 8px;border-radius:3px;font-size:12px;border:1px solid var(--ink);color:var(--ink)}
+  .tag.real{background:var(--mint)}
+  .tag.sim{background:var(--butter)}
+  /* model */
+  .model{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+  @media(max-width:720px){.model{grid-template-columns:1fr}}
+  label{display:block;font-size:13px;color:var(--mute);margin:0 0 6px}
+  input[type=range]{width:100%;accent-color:var(--ink)}
+  .big{font-size:46px;font-weight:500;letter-spacing:-.02em;line-height:1}
+  .bar{position:relative;height:14px;background:var(--inset);border:1px solid var(--ink);border-radius:3px;margin:18px 0 8px;overflow:hidden}
+  .bar>i{position:absolute;top:0;bottom:0;left:0;transition:width .15s,background .15s}
+  .mark{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
+  .scale{display:flex;justify-content:space-between;font-size:12px;color:var(--mute)}
+  button{background:var(--mint);color:var(--ink);border:1px solid var(--ink);border-radius:3px;padding:10px 14px;font:500 13px/1 var(--sans);cursor:pointer;transition:background .14s}
+  button:hover:not(:disabled){background:#bde6cf}
+  button.ghost{background:var(--panel)}
+  button.ghost:hover:not(:disabled){background:var(--butter)}
+  button:disabled{opacity:.5;cursor:default}
+  .note{font-size:13px;color:var(--mute);margin-top:12px}
+  .log{font-size:13.5px;min-height:44px;margin-top:12px}
+  .ev a{text-decoration:none;border-bottom:1px dotted var(--mute)}
+  .sim-row td:first-child:after{content:" (simulated)";color:var(--warn)}
+  footer{margin-top:60px;color:var(--mute);font-size:13px}
+</style>
+</head>
+<body>
+<main>
+  <p><a href="/"><main>larr; Sentinel</a> · <a href="/pitch/">Pitch deck</a></p>
+  <h1>A guardian for your Blend loan.</h1>
+  <p class="lead">Sentinel holds your lending position and lets a staked guardian repay your debt just before liquidation, only inside the rules you set.</p>
+  <div class="row">
+    <a class="btn primary" href="#evidence">See the on-chain run</a>
+    <a class="btn" href="#model">Try the rescue math</a>
+    <a class="btn" id="repo" href="https://github.com/Ashar20/stellar-sentinel" target="_blank" rel="noopener">Source and run instructions</a>
+  </div>
+
+  <h2>How it works</h2>
+  <div class="card">
+    <ol class="steps">
+      <li><b>Sentinel holds your position.</b> One contract serves one borrower. You deposit and borrow through it, so the Blend pool sees Sentinel as the borrower.</li>
+      <li><b>You set the rules.</b> A trigger health factor, a target, a cap per 24 hours and a guardian fee.</li>
+      <li><b>You fund a rescue buffer</b> and pick a guardian who has staked and accepted your exact rules.</li>
+      <li><b>A rescue only fires below your trigger.</b> The guardian repays just enough to reach the target, never above your cap.</li>
+      <li><b>A guardian who sits out is slashed.</b> Anyone can flag an unhealthy position and, after a grace period, slash the stake to the owner, but only if a rescue was possible.</li>
+    </ol>
+  </div>
+
+  <h2 id="model">Try the rescue math</h2>
+  <div class="card">
+    <div class="model">
+      <div>
+        <label>wETH price <span class="mono" id="pv">$4,000</span></label>
+        <input id="price" type="range" min="1500" max="4500" step="10" value="4000">
+        <p class="note">Position: 0.5 wETH collateral (85% factor), 1,000 USDC debt (95% factor). Trigger 1.30, target 1.50, daily cap 500 USDC, fee 1%.</p>
+      </div>
+      <div>
+        <div class="big" id="hf">1.615</div>
+        <div class="bar"><i id="fill"></i><span class="mark" style="left:43.3%"></span><span class="mark" style="left:56.7%;background:var(--ok)"></span></div>
+        <div class="scale"><span>1.0 liquidation</span><span>trigger 1.30</span><span>target 1.50</span><span>2.0</span></div>
+      </div>
+    </div>
+    <div class="row">
+      <button id="rescue">Guardian rescue</button>
+      <button id="reset" class="ghost">Reset</button>
+    </div>
+    <div class="log" id="log">Drag the price down. Below 1.30 the guardian may act.</div>
+    <p class="note">This is an interactive model of the contract's formula, not a transaction. The real transactions are below.</p>
+  </div>
+
+  <h2 id="evidence">What ran on Stellar testnet</h2>
+  <div class="card ev">
+    <table>
+      <thead><tr><th>Step</th><th>Transaction</th></tr></thead>
+      <tbody id="tx"></tbody>
+    </table>
+    <p class="note" id="summary"></p>
+  </div>
+
+  <h2>Real and simulated</h2>
+  <div class="card">
+    <table>
+      <tr><td>Blend position, borrow, repay</td><td><span class="tag real">real</span> live Blend testnet pool</td></tr>
+      <tr><td>Health factor</td><td><span class="tag real">real</span> computed on-chain from Blend's reserve data</td></tr>
+      <tr><td>Rescue, cap, fee, stake, slash</td><td><span class="tag real">real</span> enforced by the contract</td></tr>
+      <tr><td>Collateral price move</td><td><span class="tag sim">simulated</span> a feed we control stands in for a market fall; this build is not wired to a live market oracle</td></tr>
+    </table>
+  </div>
+
+  <footer>Contract <a id="contract" href="#" class="mono"></a> on Stellar testnet. Built for Stellar Hacks: Full Orbit.</footer>
+</main>
+
+<script>
+// Same formula as the contract (contracts/sentinel/src/lib.rs, effective_values + rescue).
+const C_FACTOR=.85, L_FACTOR=.95, COLL=.5, DEBT0=1000, TRIGGER=1.3, TARGET=1.5, CAP=500, FEE=.01;
+let debt=DEBT0, buffer=300, spent=0;
+const $=id=>document.getElementById(id);
+const hf=p=>{const c=COLL*p*C_FACTOR, l=debt/L_FACTOR; return l<=0?Infinity:c/l};
+function render(){
+  const p=+$('price').value, h=hf(p);
+  $('pv').textContent='$'+p.toLocaleString();
+  $('hf').textContent=isFinite(h)?h.toFixed(3):'safe';
+  $('hf').style.color=h<1.1?'var(--bad)':h<TRIGGER?'var(--warn)':'var(--ok)';
+  const w=Math.max(0,Math.min(1,(h-1)/1))*100;
+  $('fill').style.width=w+'%';
+  $('fill').style.background=h<1.1?'var(--bad)':h<TRIGGER?'var(--warn)':'var(--ok)';
+  $('rescue').disabled=!(h<TRIGGER);
+}
+$('price').oninput=()=>{render(); $('log').textContent=hf(+$('price').value)<TRIGGER?'Below the trigger. A guardian may repay from the buffer.':'Healthy. A rescue would be refused.'};
+$('rescue').onclick=()=>{
+  const p=+$('price').value, c=COLL*p*C_FACTOR, l=debt/L_FACTOR;
+  const cut=l-c/TARGET;                       // effective liability to remove
+  let amt=cut*L_FACTOR;                       // debt to repay
+  const left=CAP-spent;
+  amt=Math.min(amt,debt,left,buffer/(1+FEE));
+  if(amt<=0){$('log').textContent='Nothing to repay: cap or buffer exhausted.';return}
+  const fee=amt*FEE; debt-=amt; buffer-=amt+fee; spent+=amt;
+  $('log').textContent=`Guardian repaid ${amt.toFixed(2)} USDC, earned ${fee.toFixed(2)} USDC. Health is now ${hf(p).toFixed(3)}. Buffer left ${buffer.toFixed(2)}; cap left ${(CAP-spent).toFixed(2)}.`;
+  render();
+};
+$('reset').onclick=()=>{debt=DEBT0;buffer=300;spent=0;$('price').value=4000;$('log').textContent='Reset.';render()};
+render();
+
+// Evidence from a real testnet run.
+fetch('evidence.json').then(r=>r.json()).then(e=>{
+  const base=e.explorer_base, rows=[];
+  const add=(runName,steps)=>{rows.push(`<tr><th colspan="2">${runName}</th></tr>`);
+    steps.forEach(s=>rows.push(`<tr class="${s.simulated?'sim-row':''}"><td>${s.step}</td><td><a class="mono" target="_blank" rel="noopener" href="${base}${s.tx}">${s.tx.slice(0,10)}…${s.tx.slice(-6)}</a></td></tr>`))};
+  add('Run 1: rescue',e.run_1_rescue.steps);
+  add('Run 2: guardian sits out, then slashed',e.run_2_slash.steps);
+  $('tx').innerHTML=rows.join('');
+  $('summary').textContent=`Run 1: health ${e.run_1_rescue.health_before_drop} → ${e.run_1_rescue.health_after_drop} after the price drop → ${e.run_1_rescue.health_after_rescue} after the rescue (repaid ${e.run_1_rescue.repaid_usdc} USDC). Run 2: ${e.run_2_slash.slashed_usdc} USDC slashed to the owner.`;
+  const c=e.contracts.sentinel; $('contract').textContent=c.slice(0,8)+'…'+c.slice(-6);
+  $('contract').href='https://stellar.expert/explorer/testnet/contract/'+c;
+});
+</script>
+</body>
+</html>

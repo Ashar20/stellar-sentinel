@@ -2,9 +2,10 @@
 
 **A staked guardian that saves your Blend loan from liquidation, inside rules you set.**
 
-- Contract (testnet): [`CDCEFH6MW2B6FMMZNIUUDEJUSLRQS4QYZ5NUHJN5W5IHEW6KL7J47HGL`](https://stellar.expert/explorer/testnet/contract/CDCEFH6MW2B6FMMZNIUUDEJUSLRQS4QYZ5NUHJN5W5IHEW6KL7J47HGL)
+- Contract (testnet): [`CBRMYRAD25J6PVFAMBDY56ENBTUJ5M4UHQT4YH2Q2D4YDARYPOW257MO`](https://stellar.expert/explorer/testnet/contract/CBRMYRAD25J6PVFAMBDY56ENBTUJ5M4UHQT4YH2Q2D4YDARYPOW257MO)
 - Lending pool it protects: Blend testnet pool [`CCEBVDYM…HGF`](https://stellar.expert/explorer/testnet/contract/CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF)
 - Live site: [stellar-sentinel-sooty.vercel.app](https://stellar-sentinel-sooty.vercel.app) (interactive rescue model and every transaction)
+- Pitch deck: [/pitch](https://stellar-sentinel-sooty.vercel.app/pitch/)
 - Run it: `./scripts/demo.sh` (one command, about 3 minutes, no wallet needed)
 - Every transaction from a reference run: [`evidence.json`](https://github.com/Ashar20/stellar-sentinel/blob/9f8747440cc580d55600ba51f247f7947fc497e4/evidence.json)
 
@@ -42,7 +43,7 @@ bounded by rules the borrower sets, and puts a guardian's stake behind showing u
 | Guardian stake, flag, slash | Real transactions, enforced by the contract |
 | Test tokens | Blend's public testnet faucet |
 | Collateral price move | Simulated: a price feed we control stands in for a market fall, because a real crash cannot be ordered on demand. Sentinel reads the feed you configure (SEP-40 `lastprice`); Sentinel is not wired to a live market oracle in this build: pointing `feed` at Reflector is a settings change, not something we ran. |
-| Guardian | No guardian bot ships. In the demo one script plays the guardian and another plays the owner. |
+| Guardian | A real bot ([`scripts/guardian_bot.py`](scripts/guardian_bot.py)) watches health and sends the rescue. In the demo one person controls both the owner and guardian accounts. |
 
 ## Run it
 
@@ -55,7 +56,7 @@ git clone https://github.com/Ashar20/stellar-sentinel.git && cd stellar-sentinel
 ```
 
 The script builds the contract, creates two throwaway testnet accounts, takes one drop from Blend's
-testnet faucet, opens a position, drops the test price, runs a rescue, then runs a missed rescue and a
+testnet faucet, opens a position, drops the test price, runs the guardian bot (a rescue), then runs a missed rescue and a
 slash. It prints an explorer link for every step. Each run deploys a fresh contract, so IDs differ
 from the reference run below. If Blend's faucet is down, the same run is saved in
 [`evidence/reference-run.txt`](evidence/reference-run.txt) and [`evidence.json`](evidence.json).

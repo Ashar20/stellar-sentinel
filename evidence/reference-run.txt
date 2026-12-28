@@ -5,46 +5,49 @@
 
 
 2/9  Create two throwaway testnet accounts and fund them
-✅ Account sentinel-owner-1798448230 funded on "Test SDF Network ; September 2015"
-✅ Account sentinel-guardian-1798448230 funded on "Test SDF Network ; September 2015"
-   owner    GAWPJCRWSBNR4HDK2LXIMUTFWH3G3KHV4FGM5YWYX75JCH2LSRECWHSJ
-   guardian GBSD6EXA4JVLGFAZIRSAIUH3ULYYS5V7VMPO4TCQAV4TXR3ETHFHETG2
+✅ Account sentinel-owner-1798449347 funded on "Test SDF Network ; September 2015"
+✅ Account sentinel-guardian-1798449347 funded on "Test SDF Network ; September 2015"
+   owner    GBN7S5ZDKMTT5LAM6KTV2EF4UWP7J2OVXRGW4W7OGR3XN4EPXWPZMQRS
+   guardian GDSTR7NK3YKYZRVOMX3R6NPUEQF55ANGZZVQHDGBYKXEGBD3L47VP43Z
 
 3/9  Take one drop from Blend's public testnet faucet (1000 USDC, 0.5 wETH)
-   tx: https://stellar.expert/explorer/testnet/tx/44553e681b639a007cf781c78a84970098bc4212df6acf9426024331e6f89b77
+   tx: https://stellar.expert/explorer/testnet/tx/81e71f4c1c2a74930b2a5a56901bea8834a79d25ddfd337a091bf643a64a0868
 
 4/9  Deploy a test price feed (SIMULATED: stands in for a market price move) and Sentinel
-   tx: https://stellar.expert/explorer/testnet/tx/8709dfca1ea2fb4942d74b265e1392a35bbfe91b282318c2bbf25d4930964960
-   tx: https://stellar.expert/explorer/testnet/tx/292f1fc7b9bf414d4a9703ff40a5d0f93d2efb6306eefe6a7d558682e65301c5
-   feed     CBC6WLG3SPJIOQKSXXU24FCTFCJ3DMOOW4WPWJIEPNZZQYHUTR3TOI4N
-   sentinel CDCEFH6MW2B6FMMZNIUUDEJUSLRQS4QYZ5NUHJN5W5IHEW6KL7J47HGL
+   tx: https://stellar.expert/explorer/testnet/tx/12e6b414b36b2b9ff303a14e5f1dca7988190de50c38213c3ba83206f3d05540
+   tx: https://stellar.expert/explorer/testnet/tx/cc4be430b2bca6733743bac92e0439cc7868c061054b8b809f74700dc3bf7e08
+   feed     CC7Q5YUI7HZMAC6CGGNFDALG2TWKZAXX4E2AKRDDH6FMYSVCYQ2LN2PV
+   sentinel CBRMYRAD25J6PVFAMBDY56ENBTUJ5M4UHQT4YH2Q2D4YDARYPOW257MO
 
 5/9  Open a REAL position in the Blend pool through Sentinel: 0.5 wETH collateral, borrow 1000 USDC
-   tx: https://stellar.expert/explorer/testnet/tx/d07e2dec938f331cdbdfc600de5a2db63f760ec2d9e8ef61ee6e77872e3e9056
-   tx: https://stellar.expert/explorer/testnet/tx/63239afe2e79f02ce5c49d615d0c0f7e44c57f74fa8a3e78a7cff9dea078d10c
-   tx: https://stellar.expert/explorer/testnet/tx/9bb2d6af6c3aa03bf3ef83c43ad3421f7053a436c8d423f962c418da9b1cc42c
+   tx: https://stellar.expert/explorer/testnet/tx/24808954c2f0371c71f42a57d1b695516974957495462e9bb059d8f7fee91ddd
+   tx: https://stellar.expert/explorer/testnet/tx/daf457a39d8d54a9b5a3df835da10afb62fc9f3cbdba97f66f752e1635f76e67
+   tx: https://stellar.expert/explorer/testnet/tx/2b38d3a998a50e33b3ddac9a9e074c1d90805e9d1fc796b25dfeb65cd5a360c7
    health: 1.6150
 
 6/9  Guardian stakes 50 USDC and accepts this owner; owner funds a 300 USDC buffer and assigns the guardian
-   tx: https://stellar.expert/explorer/testnet/tx/146bf36a1883ad080e760ea3012d5c6fc44888e7e53903a3d68414b41726978b
-   tx: https://stellar.expert/explorer/testnet/tx/4c362ecc113b7b8921ab858627398d9d9db8ecc6f6db65cb6e87549942a44798
-   tx: https://stellar.expert/explorer/testnet/tx/c46935822ae0c5c92a78c3bd0b694da02712e00c23c5e1b4653d9f33dad64312
-   tx: https://stellar.expert/explorer/testnet/tx/c9d9d88c27da96710b35ee82c6161fe01ef7666b6adec39dd32f505c811f0f0c
+   tx: https://stellar.expert/explorer/testnet/tx/bd5f3ee56192ea7a7f067a9a84194c85be102d2e38d39ce9ff30b9a3d807c9b5
+   tx: https://stellar.expert/explorer/testnet/tx/9f980fb7a4b120305aab4cafddce55ce49574de8a57090ebc8db311c360531ac
+   tx: https://stellar.expert/explorer/testnet/tx/3c8a74ef85ddaa977b0bc3a4cd1a76afa486af040fe511112176edf4151c1ec9
+   tx: https://stellar.expert/explorer/testnet/tx/9b65b27a14d8f2b9554e4719ee6a2b9c37e5909d3111859d15862630789df3b7
 
 7/9  wETH falls 4000 -> 3000 in the test feed; the guardian rescues the position
-   tx: https://stellar.expert/explorer/testnet/tx/4a83b61735135a091f42af4dde274c64ad61adb2221960b97808d1ef9606f96c
+   tx: https://stellar.expert/explorer/testnet/tx/f3b439f0eea1362ec3ad220d4499d0844d70c10dc9ecb7d360dcc2d8851cc7fc
    health after drop: 1.2113
-   tx: https://stellar.expert/explorer/testnet/tx/0ba7a8944ccdf31028ed6241b282e4d993b0473ecec114ef49b829d608a52bc4
+   guardian bot checks the position (scripts/guardian_bot.py)
+   guardian GDSTR7NK3YKYZRVOMX3R6NPUEQF55ANGZZVQHDGBYKXEGBD3L47VP43Z watching GBN7S5ZDKMTT5LAM6KTV2EF4UWP7J2OVXRGW4W7OGR3XN4EPXWPZMQRS on CBRMYRAD25J6PVFAMBDY56ENBTUJ5M4UHQT4YH2Q2D4YDARYPOW257MO
+   health 1.2113 (trigger 1.3000)
+   rescue sent https://stellar.expert/explorer/testnet/tx/0a2b5abae92cec8be3a99d8a9a8c29374563683ff0009f89f7c9a05440a1bb09
    health after rescue: 1.5000
 
 8/9  wETH falls to 2400 and the guardian does nothing: anyone flags, then slashes after 60s
-   tx: https://stellar.expert/explorer/testnet/tx/3d3d8df6d1fbad5a5bfbea253b89e601693c0d3056022aa8ef6f7eb14fc8269a
-   tx: https://stellar.expert/explorer/testnet/tx/06fec74a8d34d6b6983e34ec9cda386bcafdf9796934c49e7ac5c5d2e84ccb4a
+   tx: https://stellar.expert/explorer/testnet/tx/4549e53003eaa2aeb12929d553f7b91150e4eb5bf8007841009fb9d567656a53
+   tx: https://stellar.expert/explorer/testnet/tx/e20cf0a789c5235eb8da130498aeabc3fb4e8d2b88755bfeaa70cc74fda94035
    waiting 65s for the grace period...
-   tx: https://stellar.expert/explorer/testnet/tx/a613048a4f3c993ccc14f6c55c9f546a2d5b590af410b271c46d3733b73ded36
+   tx: https://stellar.expert/explorer/testnet/tx/7c7e5e2ecbf2abd3c3c15b4d1e574f5c12c1a22b18cfb94bc0b5fdaf421a6b4a
    guardian stake left: 40.0 USDC
 
 9/9  Done
-   Sentinel contract: https://stellar.expert/explorer/testnet/contract/CDCEFH6MW2B6FMMZNIUUDEJUSLRQS4QYZ5NUHJN5W5IHEW6KL7J47HGL
+   Sentinel contract: https://stellar.expert/explorer/testnet/contract/CBRMYRAD25J6PVFAMBDY56ENBTUJ5M4UHQT4YH2Q2D4YDARYPOW257MO
    Blend pool:        https://stellar.expert/explorer/testnet/contract/CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF
 exit 0

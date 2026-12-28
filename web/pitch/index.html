@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel: pitch</title>
+<link rel="stylesheet" href="../site.css">
+<style>
+  html,body{height:100%;overflow:hidden}
+  .deck{height:100vh;position:relative}
+  .slide{position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;padding:5vh 8vw;background:var(--bg)}
+  .slide.on{display:flex}
+  .slide h1{font-size:clamp(2.6rem,7vw,6rem)}
+  .slide h2{font-size:clamp(2rem,4.4vw,3.6rem)}
+  .slide p,.slide li{font-size:clamp(1rem,1.7vw,1.5rem);max-width:56rem}
+  .slide ul{padding-left:1.2em;margin:0}.slide li{margin-bottom:.5em}
+  .bar{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;gap:14px;padding:10px 24px;border-top:1px solid var(--ink);background:var(--bg);font:500 12px/1 var(--mono);z-index:5}
+  .bar .grow{flex:1;height:4px;background:var(--inset);border:1px solid var(--ink)}
+  .bar .grow i{display:block;height:100%;background:var(--mint);width:0}
+  .bar button{font:500 12px/1 var(--mono);padding:6px 10px;border:1px solid var(--ink);border-radius:3px;background:var(--panel);cursor:pointer}
+  .big{font-size:clamp(3rem,9vw,8rem);font-weight:500;letter-spacing:-.04em;line-height:1}
+  .cols{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:24px}
+  .cols.two{grid-template-columns:repeat(2,1fr)}
+  .cols .card p{font-size:clamp(.9rem,1.3vw,1.15rem)}
+  .cols .card h3{font-size:clamp(1.1rem,1.8vw,1.6rem)}
+  @media print{
+    html,body{height:auto;overflow:visible}
+    .deck{height:auto}.slide{display:flex!important;position:relative;height:100vh;page-break-after:always;break-after:page}
+    .bar{display:none}
+  }
+</style>
+</head>
+<body>
+<main class="deck" id="deck">
+
+<section class="slide on">
+  <p class="eyebrow">Stellar Hacks: Full Orbit · testnet</p>
+  <h1>Sentinel</h1>
+  <p style="font-size:clamp(1.2rem,2.4vw,2rem)">A staked guardian that saves your Blend loan from liquidation, inside rules you set.</p>
+  <p class="note">Use ← → or space. Press P to print as PDF.</p>
+</section>
+
+<section class="slide">
+  <p class="eyebrow">Problem</p>
+  <h2>Liquidation bots protect the pool. Nobody protects the borrower.</h2>
+  <ul>
+    <li>A price move can push a Blend loan to liquidation while you sleep.</li>
+    <li>Repaying by hand works only if you are awake and watching.</li>
+    <li>Liquidators earn a penalty on exactly the loans that fail.</li>
+  </ul>
+</section>
+
+<section class="slide">
+  <p class="eyebrow">Why it is hard</p>
+  <h2>A helper cannot act on your Blend position.</h2>
+  <ul>
+    <li>Blend&rsquo;s <code>submit</code> requires the position owner&rsquo;s signature.</li>
+    <li>So the helper must <i>be</i> the owner: a contract that holds the position.</li>
+    <li>That contract must let a guardian act without trusting them with your keys or your funds.</li>
+  </ul>
+</section>
+
+<section class="slide">
+  <p class="eyebrow">Solution</p>
+  <h2>One contract, three guarantees.</h2>
+  <div class="cols">
+    <div class="card mint"><h3>Bounded</h3><p>Fires only below your trigger, up to your target, within your cap per 24 hours, from a buffer you funded.</p></div>
+    <div class="card sky"><h3>Staked</h3><p>The guardian posts a stake and accepts a hash of your exact rules. Sit out and anyone can slash.</p></div>
+    <div class="card lilac"><h3>Checkable</h3><p>Health is computed on-chain from Blend&rsquo;s reserve data. Every step has a transaction.</p></div>
+  </div>
+</section>
+
+<section class="slide">
+  <p class="eyebrow">How it works</p>
+  <h2>Five steps.</h2>
+  <ul>
+    <li>Sentinel holds your position; you deposit and borrow through it.</li>
+    <li>You set trigger, target, cap and fee.</li>
+    <li>You fund a buffer and pick a staked guardian who accepts your rules.</li>
+    <li>Below the trigger, the guardian repays just enough and earns the fee.</li>
+    <li>A guardian who sits out is flagged, then slashed to you.</li>
+  </ul>
+</section>
+
+<section class="slide">
+  <p class="eyebrow">Product</p>
+  <h2>Health 1.21 to 1.50, no human awake.</h2>
+  <div class="cols">
+    <div class="card"><div class="big">1.62</div><p>borrowed 1,000 USDC against 0.5 wETH</p></div>
+    <div class="card peach"><div class="big">1.21</div><p>after the price drop, below the 1.30 trigger</p></div>
+    <div class="card mint"><div class="big">1.50</div><p>after the guardian repaid 192.50 USDC, fee 1.92</p></div>
+  </div>
+  <p class="note" style="margin-top:18px">Try it at the live site: drag the price and press Guardian rescue (a model of the contract formula, not a transaction).</p>
+</section>
+
+<section class="slide">
+  <p class="eyebrow">Architecture</p>
+  <h2>Sentinel sits between you and the pool.</h2>
+  <div class="cols two">
+    <div class="card butter"><h3>On chain</h3><p>Soroban contract (SDK 30) holds the Blend position, stores rules, stake, buffer; reads a SEP-40 price feed; calls Blend <code>submit</code>.</p></div>
+    <div class="card rose"><h3>Off chain</h3><p><code>scripts/guardian_bot.py</code> watches health and calls <code>rescue</code>. Nothing else is needed to run a guardian.</p></div>
+  </div>
+</section>
+
+<section class="slide">
+  <p class="eyebrow">Proof</p>
+  <h2>It ran on Stellar testnet.</h2>
+  <ul>
+    <li>Real Blend testnet pool: deposit, borrow, rescue repay, all through the contract.</li>
+    <li>Rescue and slash transactions with explorer links in the repo&rsquo;s <code>evidence.json</code>.</li>
+    <li>26 unit tests; one command (<code>./scripts/demo.sh</code>) replays everything in about 3 minutes.</li>
+  </ul>
+</section>
+
+<section class="slide">
+  <p class="eyebrow">Real and simulated</p>
+  <h2>What is real, what is not.</h2>
+  <div class="cols two">
+    <div class="card mint"><h3>Real</h3><p>Blend position, health factor, rescue, cap, fee, stake, flag, slash, the guardian bot.</p></div>
+    <div class="card butter"><h3>Simulated</h3><p>The collateral price drop, from a feed we control. Not wired to a live oracle in this build.</p></div>
+  </div>
+</section>
+
+<section class="slide">
+  <p class="eyebrow">Roadmap</p>
+  <h2>What comes next.</h2>
+  <ul>
+    <li>Point the feed at a live oracle (Reflector) and show a real health read.</li>
+    <li>A factory so each borrower gets a Sentinel in one click.</li>
+    <li>Guardian discovery and fee competition.</li>
+    <li>An audit before anything touches mainnet.</li>
+  </ul>
+</section>
+
+<section class="slide">
+  <p class="eyebrow">Try it</p>
+  <h2>Open source, MIT, runs in three minutes.</h2>
+  <p><a href="https://github.com/Ashar20/stellar-sentinel">github.com/Ashar20/stellar-sentinel</a></p>
+  <p><a href="../">stellar-sentinel-sooty.vercel.app</a></p>
+  <p class="mono">./scripts/demo.sh</p>
+</section>
+
+</main>
+<div class="bar"><span id="pos">1 / 1</span><div class="grow"><i id="prog"></i></div><button id="prev">←</button><button id="next">→</button><a href="../" style="font-size:12px">Site</a></div>
+<script>
+const s=[...document.querySelectorAll('.slide')]; let i=0;
+function go(n){i=Math.max(0,Math.min(s.length-1,n)); s.forEach((e,k)=>e.classList.toggle('on',k===i));
+  document.getElementById('pos').textContent=(i+1)+' / '+s.length; document.getElementById('prog').style.width=((i+1)/s.length*100)+'%'; history.replaceState(null,'','#'+(i+1))}
+document.addEventListener('keydown',e=>{
+  if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();go(i+1)}
+  else if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();go(i-1)}
+  else if(e.key==='Home')go(0); else if(e.key==='End')go(s.length-1);
+  else if(e.key==='p'||e.key==='P')window.print()});
+document.getElementById('next').onclick=()=>go(i+1); document.getElementById('prev').onclick=()=>go(i-1);
+go((parseInt(location.hash.slice(1))||1)-1);
+</script>
+</body>
+</html>
