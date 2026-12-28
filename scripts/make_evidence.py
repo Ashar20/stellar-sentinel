@@ -15,7 +15,8 @@ cut = next(i for i, s in enumerate(steps) if s["step"].startswith("test feed pri
 out = {
     "network": "Stellar testnet",
     "contracts": {"sentinel": E["SENT"], "blend_pool": E["POOL"], "test_price_feed": E["FEED"]},
-    "accounts": {"owner": E["OWNER"], "winning_guardian": E["WIN"]},
+    "accounts": {"owner": E["OWNER"], "second_owner": E["SECOND"], "winning_guardian": E["WIN"]},
+    "second_owner_health": {"before_first_rescue": E["HB0"], "after_first_rescue": E["HB1"]},
     "run_1_rescue": {
         "health_before_drop": E["H0"], "health_after_drop": E["H1"], "health_after_rescue": E["H2"],
         "premium_usdc": usdc(bought.get("premium", 0)), "bond_usdc": usdc(bought.get("bond", 0)),

@@ -168,6 +168,7 @@ struct Fx<'a> {
     env: Env,
     sentinel: SentinelClient<'a>,
     feed: Address,
+    pool: Address,
     coll: Address,
     debt: Address,
     owner: Address,
@@ -201,7 +202,7 @@ impl<'a> Fx<'a> {
         // min bond 10, slash half the bond, quotes need a deadline of at least 60 s
         let sentinel_id = env.register(
             Sentinel,
-            (owner.clone(), debt.clone(), 10 * S7, 5_000u32, 60u64),
+            (debt.clone(), 10 * S7, 5_000u32, 60u64, pool.clone(), feed.clone()),
         );
         let sentinel = SentinelClient::new(&env, &sentinel_id);
 
@@ -230,6 +231,7 @@ impl<'a> Fx<'a> {
             env,
             sentinel,
             feed,
+            pool,
             coll,
             debt,
             owner,
@@ -243,6 +245,35 @@ impl<'a> Fx<'a> {
     fn open_position(&self) {
         self.sentinel.deposit_collateral(&self.owner, &self.coll, &(S7 / 2));
         self.sentinel.borrow(&self.owner, &(1_000 * S7));
+    }
+
+    fn default_settings(&self) -> Settings {
+        Settings {
+            pool: self.pool.clone(),
+            feed: self.feed.clone(),
+            debt_asset: self.debt.clone(),
+            trigger_hf: 13_000_000,
+            target_hf: 15_000_000,
+            daily_cap: 500 * S7,
+            fee_bps: 100,
+            max_price_age: 3_600,
+        }
+    }
+
+    /// A funded second owner with the same rules, already open.
+    fn second_owner(&self) -> Address {
+        let o = Address::generate(&self.env);
+        StellarAssetClient::new(&self.env, &self.coll).mint(&o, &(10 * S7));
+        StellarAssetClient::new(&self.env, &self.debt).mint(&o, &(5_000 * S7));
+        self.sentinel.open(&o, &self.default_settings());
+        o
+    }
+
+    fn sign_for(&self, owner: &Address, q: &Quote) -> BytesN<64> {
+        let msg = self.sentinel.quote_message(owner, q);
+        let mut buf = std::vec![0u8; msg.len() as usize];
+        msg.copy_into_slice(&mut buf);
+        BytesN::from_array(&self.env, &self.signer.sign(&buf).to_bytes())
     }
 
     fn pubkey(&self) -> BytesN<32> {
@@ -451,7 +482,7 @@ fn a_rescue_clears_the_flag_so_slash_is_refused() {
 fn bad_settings_are_rejected() {
     let fx = Fx::build(false);
     let good = Settings {
-        pool: fx.feed.clone(),
+        pool: fx.pool.clone(),
         feed: fx.feed.clone(),
         debt_asset: fx.debt.clone(),
         trigger_hf: 13_000_000,
@@ -471,16 +502,83 @@ fn bad_settings_are_rejected() {
 }
 
 #[test]
-fn a_second_owner_cannot_share_the_position() {
+fn each_owner_has_a_separate_position_inside_the_shared_one() {
     let fx = Fx::new();
-    let other = Address::generate(&fx.env);
-    let s = fx.sentinel.settings(&fx.owner).unwrap();
-    assert_eq!(fx.sentinel.try_open(&other, &s), Err(Ok(Error::NotOwner)));
-    assert_eq!(fx.sentinel.try_borrow(&other, &S7), Err(Ok(Error::NotOwner)));
+    fx.open_position(); // owner A: 0.5 collateral, 1000 borrowed
+    let b = fx.second_owner();
+    // B deposits 0.25 and borrows 500: half of A's position
+    fx.sentinel.deposit_collateral(&b, &fx.coll, &(S7 / 4));
+    fx.sentinel.borrow(&b, &(500 * S7));
+    let ha = fx.sentinel.health(&fx.owner);
+    let hb = fx.sentinel.health(&b);
+    assert!(ha > 16_000_000 && ha < 16_200_000, "A {}", ha);
+    assert!(hb > 16_000_000 && hb < 16_200_000, "B {}", hb);
+}
+
+#[test]
+fn an_owner_cannot_borrow_against_someone_elses_collateral() {
+    let fx = Fx::new();
+    fx.open_position(); // A has collateral in the shared position
+    let b = fx.second_owner();
+    // B has deposited nothing, so any borrow leaves B unhealthy and is refused
+    assert_eq!(fx.sentinel.try_borrow(&b, &(10 * S7)), Err(Ok(Error::PositionUnhealthy)));
+    // and B cannot withdraw collateral that is A's
     assert_eq!(
-        fx.sentinel.try_withdraw_collateral(&other, &fx.coll, &S7),
-        Err(Ok(Error::NotOwner))
+        fx.sentinel.try_withdraw_collateral(&b, &fx.coll, &(S7 / 100)),
+        Err(Ok(Error::NotYours))
     );
+}
+
+#[test]
+fn one_owners_rescue_does_not_touch_another() {
+    let fx = Fx::new();
+    fx.open_position();
+    let b = fx.second_owner();
+    fx.sentinel.deposit_collateral(&b, &fx.coll, &(S7 / 4));
+    fx.sentinel.borrow(&b, &(500 * S7));
+    fx.arm_with(300 * S7, 0);
+    fx.set_collateral_price(3_000);
+    let hb_before = fx.sentinel.health(&b);
+    fx.sentinel.rescue(&fx.owner);
+    // A is back at target; B's own debt and collateral are exactly as they were
+    assert!(fx.sentinel.health(&fx.owner) >= 14_990_000);
+    assert_eq!(fx.sentinel.health(&b), hb_before);
+    assert!(fx.sentinel.state(&b).spent == 0);
+}
+
+#[test]
+fn two_owners_can_buy_cover_from_one_guardian_and_bonds_add_up() {
+    let fx = Fx::new();
+    fx.open_position();
+    let b = fx.second_owner();
+    fx.sentinel.deposit_collateral(&b, &fx.coll, &(S7 / 4));
+    fx.sentinel.borrow(&b, &(500 * S7));
+    fx.enlist(); // stakes 50
+    let q1 = fx.quote(S7, 20 * S7, 0, 60, 3_600);
+    fx.buy(&q1);
+    let q2 = fx.quote(S7, 20 * S7, 0, 60, 3_600);
+    let sig = fx.sign_for(&b, &q2);
+    fx.sentinel.buy_protection(&b, &q2, &sig);
+    assert_eq!(fx.sentinel.locked_of(&fx.guardian), 40 * S7);
+    // a third bond of 20 would exceed the 50 staked
+    let q3 = fx.quote(S7, 20 * S7, 0, 60, 3_600);
+    let c = fx.second_owner();
+    fx.sentinel.deposit_collateral(&c, &fx.coll, &(S7 / 4));
+    assert_eq!(
+        fx.sentinel.try_buy_protection(&c, &q3, &fx.sign_for(&c, &q3)),
+        Err(Ok(Error::GuardianNotStaked))
+    );
+}
+
+#[test]
+fn only_the_pool_and_feed_fixed_at_deployment_are_accepted() {
+    let fx = Fx::build(false);
+    let mut s = fx.default_settings();
+    s.feed = Address::generate(&fx.env); // an owner's own price feed
+    assert_eq!(fx.sentinel.try_open(&fx.owner, &s), Err(Ok(Error::BadSettings)));
+    let mut s = fx.default_settings();
+    s.pool = Address::generate(&fx.env);
+    assert_eq!(fx.sentinel.try_open(&fx.owner, &s), Err(Ok(Error::BadSettings)));
 }
 
 #[test]

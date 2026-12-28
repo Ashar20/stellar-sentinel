@@ -24,7 +24,7 @@ use soroban_sdk::{
     token::TokenClient,
     vec,
     xdr::ToXdr,
-    Address, Bytes, BytesN, Env, IntoVal, String, Symbol,
+    Address, Bytes, BytesN, Env, IntoVal, Map, String, Symbol, Vec,
 };
 
 const SCALAR_7: i128 = 10_000_000;
@@ -68,6 +68,8 @@ pub enum Error {
     AdvanceOutstanding = 28,
     NotYourPolicy = 29,
     MemoTooLong = 30,
+    /// The request would take more than this owner has in the shared position.
+    NotYours = 31,
 }
 
 /// Rules the owner sets for their position.
@@ -151,8 +153,6 @@ pub struct RescuePlan {
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Config {
-    /// The one borrower this contract serves. Deploy one Sentinel per borrower.
-    pub owner: Address,
     pub stake_token: Address,
     /// Smallest bond a quote may carry.
     pub min_stake: i128,
@@ -160,11 +160,26 @@ pub struct Config {
     pub slash_bps: u32,
     /// Shortest rescue deadline a quote may carry.
     pub min_deadline_secs: u64,
+    /// The one Blend pool and price feed every owner of this contract uses. They are fixed at
+    /// deployment so one owner cannot point their rules at a feed that overstates their collateral
+    /// (all owners share one Blend position held by this contract).
+    pub pool: Address,
+    pub feed: Address,
+}
+
+/// What one owner holds inside the contract's shared Blend position, in pool tokens by reserve index.
+/// Health, rescues and limits are computed from this, never from the shared total.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OwnerPos {
+    pub collateral: Map<u32, i128>,
+    pub liabilities: Map<u32, i128>,
 }
 
 #[contracttype]
 enum Key {
     Config,
+    Pos(Address),
     Settings(Address),
     State(Address),
     Policy(Address),
@@ -252,20 +267,22 @@ pub struct Sentinel;
 impl Sentinel {
     pub fn __constructor(
         env: Env,
-        owner: Address,
         stake_token: Address,
         min_stake: i128,
         slash_bps: u32,
         min_deadline_secs: u64,
+        pool: Address,
+        feed: Address,
     ) {
         env.storage().instance().set(
             &Key::Config,
             &Config {
-                owner,
                 stake_token,
                 min_stake,
                 slash_bps,
                 min_deadline_secs,
+                pool,
+                feed,
             },
         );
     }
@@ -275,11 +292,12 @@ impl Sentinel {
     /// Register a position with its rules. Call once per owner.
     pub fn open(env: Env, owner: Address, settings: Settings) -> Result<(), Error> {
         owner.require_auth();
-        if owner != config(&env).owner {
-            return Err(Error::NotOwner);
-        }
         if load_settings(&env, &owner).is_some() {
             return Err(Error::AlreadyOpen);
+        }
+        let cfg = config(&env);
+        if settings.pool != cfg.pool || settings.feed != cfg.feed {
+            return Err(Error::BadSettings);
         }
         if settings.trigger_hf <= SCALAR_7
             || settings.target_hf <= settings.trigger_hf
@@ -321,12 +339,7 @@ impl Sentinel {
         }
         let me = env.current_contract_address();
         TokenClient::new(&env, &asset).transfer(&owner, &me, &amount);
-        authorize_transfer(&env, &asset, &s.pool, amount);
-        PoolClient::new(&env, &s.pool).submit(
-            &me,
-            &me,
-            &me,
-            &vec![
+        submit_tracked(&env, &s, &owner, &me, Some(((&asset).clone(), amount)), vec![
                 &env,
                 Request {
                     address: asset,
@@ -350,12 +363,7 @@ impl Sentinel {
         if amount <= 0 {
             return Err(Error::BadAmount);
         }
-        let me = env.current_contract_address();
-        PoolClient::new(&env, &s.pool).submit(
-            &me,
-            &me,
-            &owner,
-            &vec![
+        submit_tracked(&env, &s, &owner, &owner, None, vec![
                 &env,
                 Request {
                     address: s.debt_asset.clone(),
@@ -364,7 +372,7 @@ impl Sentinel {
                 },
             ],
         );
-        if health_of(&env, &s)? < s.trigger_hf {
+        if health_of(&env, &s, &owner)? < s.trigger_hf {
             return Err(Error::PositionUnhealthy);
         }
         Ok(())
@@ -433,7 +441,7 @@ impl Sentinel {
         if free < quote.bond {
             return Err(Error::GuardianNotStaked);
         }
-        if health_of(&env, &s)? < s.trigger_hf {
+        if health_of(&env, &s, &owner)? < s.trigger_hf {
             return Err(Error::PositionUnhealthy);
         }
         let msg = quote_message(&env, &owner, &quote, &hash_settings(&env, &s));
@@ -549,7 +557,7 @@ impl Sentinel {
         // Pull exactly what the owner asked for (their signature covers this amount), repay no more
         // than the debt, which grows every ledger, and hand any excess straight back.
         token.transfer(&owner, &me, &amount);
-        let pay = amount.min(owed_debt(&env, &s));
+        let pay = amount.min(owed_debt(&env, &s, &owner));
         if pay <= 0 {
             return Err(Error::NothingToRepay);
         }
@@ -557,12 +565,7 @@ impl Sentinel {
             token.transfer(&me, &owner, &(amount - pay));
         }
         let amount = pay;
-        authorize_transfer(&env, &s.debt_asset, &s.pool, amount);
-        PoolClient::new(&env, &s.pool).submit(
-            &me,
-            &me,
-            &owner,
-            &vec![
+        submit_tracked(&env, &s, &owner, &owner, Some(((&s.debt_asset).clone(), amount)), vec![
                 &env,
                 Request {
                     address: s.debt_asset.clone(),
@@ -590,12 +593,7 @@ impl Sentinel {
         if amount <= 0 {
             return Err(Error::BadAmount);
         }
-        let me = env.current_contract_address();
-        PoolClient::new(&env, &s.pool).submit(
-            &me,
-            &me,
-            &owner,
-            &vec![
+        submit_tracked(&env, &s, &owner, &owner, None, vec![
                 &env,
                 Request {
                     address: asset,
@@ -604,7 +602,7 @@ impl Sentinel {
                 },
             ],
         );
-        if health_of(&env, &s)? < s.trigger_hf {
+        if health_of(&env, &s, &owner)? < s.trigger_hf {
             return Err(Error::PositionUnhealthy);
         }
         Ok(())
@@ -670,14 +668,13 @@ impl Sentinel {
         }
 
         let me = env.current_contract_address();
-        let plan = plan_rescue(&env, &s, &st, &p)?;
+        let plan = plan_rescue(&env, &s, &owner, &st, &p)?;
         let RescuePlan { hf_before, total, from_buffer, advance, fee } = plan;
         // rolling 24 h spending window, opened by the first rescue
         if st.window_start == 0 || now >= st.window_start + DAY {
             st.window_start = now;
             st.spent = 0;
         }
-        let pool = PoolClient::new(&env, &s.pool);
 
         let token = TokenClient::new(&env, &s.debt_asset);
         if advance > 0 {
@@ -685,12 +682,7 @@ impl Sentinel {
             // exact amount depends on interest accrued by the ledger the transaction lands in.
             token.transfer_from(&me, &guardian, &me, &advance);
         }
-        authorize_transfer(&env, &s.debt_asset, &s.pool, total);
-        pool.submit(
-            &me,
-            &me,
-            &me,
-            &vec![
+        submit_tracked(&env, &s, &owner, &me, Some(((&s.debt_asset).clone(), total)), vec![
                 &env,
                 Request {
                     address: s.debt_asset.clone(),
@@ -710,7 +702,7 @@ impl Sentinel {
             st.owed_to = Some(guardian.clone());
         }
         // A partial rescue does not reset the slash clock: only a position back above the trigger does.
-        let hf_after = health_of(&env, &s)?;
+        let hf_after = health_of(&env, &s, &owner)?;
         if hf_after >= s.trigger_hf {
             st.flagged_at = 0;
         }
@@ -759,7 +751,7 @@ impl Sentinel {
         if env.ledger().timestamp() >= p.expires_at && st.flagged_at == 0 {
             return Err(Error::PolicyExpired);
         }
-        let hf = health_of(&env, &s)?;
+        let hf = health_of(&env, &s, &owner)?;
         if hf >= s.trigger_hf {
             st.flagged_at = 0;
         } else if st.flagged_at == 0 {
@@ -789,11 +781,11 @@ impl Sentinel {
         if env.ledger().timestamp() < st.flagged_at + p.deadline_secs {
             return Err(Error::GraceNotOver);
         }
-        if health_of(&env, &s)? >= s.trigger_hf {
+        if health_of(&env, &s, &owner)? >= s.trigger_hf {
             return Err(Error::PositionHealthy);
         }
         // Only a guardian that could actually have rescued can be slashed.
-        if rescue_capacity(&env, &s, &st, &p) <= 0 {
+        if rescue_capacity(&env, &s, &owner, &st, &p) <= 0 {
             return Err(Error::NothingToRepay);
         }
         let stake = stake_of(&env, &p.guardian);
@@ -824,7 +816,7 @@ impl Sentinel {
     /// Health factor scaled by 1e7 (1.5 = 15_000_000), using the owner's price feed.
     pub fn health(env: Env, owner: Address) -> Result<i128, Error> {
         let s = require_settings(&env, &owner)?;
-        health_of(&env, &s)
+        health_of(&env, &s, &owner)
     }
 
     /// Hash of the owner's settings. Every quote is bound to it.
@@ -850,7 +842,7 @@ impl Sentinel {
         let s = require_settings(&env, &owner)?;
         let st = load_state(&env, &owner);
         let p = load_policy(&env, &owner).ok_or(Error::NoGuardian)?;
-        plan_rescue(&env, &s, &st, &p)
+        plan_rescue(&env, &s, &owner, &st, &p)
     }
 
     /// Stake currently locked as bonds.
@@ -880,10 +872,9 @@ impl Sentinel {
 // ------------------------------------------------------------------ helpers
 
 /// (effective collateral, effective liabilities) in the feed's price scale.
-fn effective_values(env: &Env, s: &Settings) -> Result<(i128, i128), Error> {
-    let me = env.current_contract_address();
+fn effective_values(env: &Env, s: &Settings, owner: &Address) -> Result<(i128, i128), Error> {
     let pool = PoolClient::new(env, &s.pool);
-    let positions = pool.get_positions(&me);
+    let positions = load_pos(env, owner);
     let list = pool.get_reserve_list();
 
     let mut c_eff = 0i128;
@@ -908,9 +899,9 @@ fn effective_values(env: &Env, s: &Settings) -> Result<(i128, i128), Error> {
 }
 
 /// Work out a rescue: how much to repay, from which funds, and the fee. Nothing is changed.
-fn plan_rescue(env: &Env, s: &Settings, st: &State, p: &Policy) -> Result<RescuePlan, Error> {
+fn plan_rescue(env: &Env, s: &Settings, owner: &Address, st: &State, p: &Policy) -> Result<RescuePlan, Error> {
     let now = env.ledger().timestamp();
-    let (c_eff, l_eff) = effective_values(env, s)?;
+    let (c_eff, l_eff) = effective_values(env, s, owner)?;
     let hf_before = ratio(c_eff, l_eff);
     if hf_before >= s.trigger_hf {
         return Err(Error::PositionHealthy);
@@ -936,7 +927,7 @@ fn plan_rescue(env: &Env, s: &Settings, st: &State, p: &Policy) -> Result<Rescue
     // debt value to repay = l_cut * l_factor, converted into asset units
     let value = l_cut * reserve.config.l_factor as i128 / SCALAR_7;
     let mut want = value * reserve.scalar / price;
-    let owed_pool = owed_debt(env, s);
+    let owed_pool = owed_debt(env, s, owner);
     if want > owed_pool {
         want = owed_pool;
     }
@@ -960,7 +951,7 @@ fn plan_rescue(env: &Env, s: &Settings, st: &State, p: &Policy) -> Result<Rescue
 
 /// Most a guardian could repay right now: what is left of the cap, and what the buffer
 /// (after the fee) plus the unused advance limit cover.
-fn rescue_capacity(env: &Env, s: &Settings, st: &State, p: &Policy) -> i128 {
+fn rescue_capacity(env: &Env, s: &Settings, owner: &Address, st: &State, p: &Policy) -> i128 {
     let now = env.ledger().timestamp();
     let spent = if st.window_start == 0 || now >= st.window_start + DAY {
         0
@@ -969,17 +960,15 @@ fn rescue_capacity(env: &Env, s: &Settings, st: &State, p: &Policy) -> i128 {
     };
     let cap_left = s.daily_cap - spent;
     let by_funds = st.buffer * BPS / (BPS + s.fee_bps as i128) + (p.advance_cap - st.owed).max(0);
-    if cap_left < by_funds {
-        cap_left
-    } else {
-        by_funds
-    }
+    // nothing to rescue beyond what this owner still owes the pool
+    let most = cap_left.min(by_funds);
+    most.min(owed_debt(env, s, owner))
 }
 
 /// Debt currently owed to the pool in the debt asset, in asset units.
-fn owed_debt(env: &Env, s: &Settings) -> i128 {
+fn owed_debt(env: &Env, s: &Settings, owner: &Address) -> i128 {
     let pool = PoolClient::new(env, &s.pool);
-    let positions = pool.get_positions(&env.current_contract_address());
+    let positions = load_pos(env, owner);
     let list = pool.get_reserve_list();
     let reserve = pool.get_reserve(&s.debt_asset);
     let mut owed = 0i128;
@@ -1000,8 +989,8 @@ fn ratio(c_eff: i128, l_eff: i128) -> i128 {
     }
 }
 
-fn health_of(env: &Env, s: &Settings) -> Result<i128, Error> {
-    let (c, l) = effective_values(env, s)?;
+fn health_of(env: &Env, s: &Settings, owner: &Address) -> Result<i128, Error> {
+    let (c, l) = effective_values(env, s, owner)?;
     Ok(ratio(c, l))
 }
 
@@ -1044,9 +1033,6 @@ fn config(env: &Env) -> Config {
 }
 
 fn require_settings(env: &Env, owner: &Address) -> Result<Settings, Error> {
-    if *owner != config(env).owner {
-        return Err(Error::NotOwner);
-    }
     load_settings(env, owner).ok_or(Error::NotOpen)
 }
 
@@ -1163,4 +1149,76 @@ fn set_stake(env: &Env, guardian: &Address, amount: i128) {
     let key = Key::Stake(guardian.clone());
     env.storage().persistent().set(&key, &amount);
     env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
+}
+
+fn load_pos(env: &Env, owner: &Address) -> OwnerPos {
+    let key = Key::Pos(owner.clone());
+    match env.storage().persistent().get(&key) {
+        Some(p) => {
+            env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
+            p
+        }
+        None => OwnerPos {
+            collateral: Map::new(env),
+            liabilities: Map::new(env),
+        },
+    }
+}
+
+fn save_pos(env: &Env, owner: &Address, p: &OwnerPos) {
+    let key = Key::Pos(owner.clone());
+    env.storage().persistent().set(&key, p);
+    env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
+}
+
+fn bump(env: &Env, own: &mut Map<u32, i128>, idx: u32, delta: i128) {
+    if delta == 0 {
+        return;
+    }
+    let v = own.get(idx).unwrap_or(0) + delta;
+    if v < 0 {
+        // someone tried to take collateral or repay debt that belongs to another owner
+        soroban_sdk::panic_with_error!(env, Error::NotYours);
+    }
+    if v == 0 {
+        own.remove(idx);
+    } else {
+        own.set(idx, v);
+    }
+}
+
+/// Add to `own` whatever changed between two snapshots of the shared position.
+fn apply_delta(env: &Env, own: &mut Map<u32, i128>, before: &Map<u32, i128>, after: &Map<u32, i128>) {
+    for (idx, a) in after.iter() {
+        bump(env, own, idx, a - before.get(idx).unwrap_or(0));
+    }
+    for (idx, b) in before.iter() {
+        if !after.contains_key(idx) {
+            bump(env, own, idx, -b);
+        }
+    }
+}
+
+/// Send requests to Blend on behalf of the shared position and credit the change to `owner` only.
+/// The pool reports the whole position, so the owner's share is the difference it makes.
+fn submit_tracked(
+    env: &Env,
+    s: &Settings,
+    owner: &Address,
+    to: &Address,
+    pull: Option<(Address, i128)>,
+    requests: Vec<Request>,
+) {
+    let me = env.current_contract_address();
+    let pool = PoolClient::new(env, &s.pool);
+    let before = pool.get_positions(&me);
+    if let Some((asset, amount)) = pull {
+        // Pre-authorise the pool's transfer of `asset` out of this contract (right before the call).
+        authorize_transfer(env, &asset, &s.pool, amount);
+    }
+    let after = pool.submit(&me, &me, to, &requests);
+    let mut own = load_pos(env, owner);
+    apply_delta(env, &mut own.collateral, &before.collateral, &after.collateral);
+    apply_delta(env, &mut own.liabilities, &before.liabilities, &after.liabilities);
+    save_pos(env, owner, &own);
 }

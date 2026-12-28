@@ -14,23 +14,23 @@ A guardian market that protects your Blend loan from liquidation: buy cover from
 - Guardian ledger (dashboard): https://stellar-sentinel-sooty.vercel.app/dashboard.html
 - Pitch deck: https://stellar-sentinel-sooty.vercel.app/pitch/
 - Repo: https://github.com/Ashar20/stellar-sentinel
-- Contract (Stellar testnet): https://stellar.expert/explorer/testnet/contract/CDWMQNTDAWRZA6EHWVMFZVXI2WDY7BCOEEMZD5BAUOTDHNVHGRV7F5XJ
-- Best single transaction (the rescue, buffer first then the guardian's own advance): https://stellar.expert/explorer/testnet/tx/1aac79b19ad7a9fa38d45ea5141591816011cdec7a58f31d2dd0e3c0b6311630
-- Slash of the silent guardian: https://stellar.expert/explorer/testnet/tx/d54afebe92dbc3d219536f4377e4b7b8aaa443f3465fd912d5190801d87ac9b7
+- Contract (Stellar testnet): https://stellar.expert/explorer/testnet/contract/CCCSIUPSIAN4LXK44QSMFB6PF3BNY644IMPT5BXUQ354XGAYDZPNJPC5
+- Best single transaction (the rescue, buffer first then the guardian's own advance): https://stellar.expert/explorer/testnet/tx/b50029f95275f1c76d1c8f7d1753edc27e01ecf80a63c9d48a93e8ed0a17ed60
+- Slash of the silent guardian: https://stellar.expert/explorer/testnet/tx/b95e1293bccca967e55465f27ea418b08da70c3b7d801cb790881b91cd0392be
 - Video: none (optional)
 
 ## Description
 Borrowers on Blend get liquidated when collateral falls while they are not watching. Sentinel lets a borrower buy protection. Guardians stake USDC and register a signing key; their agents quote a premium priced from recent volatility. The borrower buys the cheapest signed quote while healthy: the premium is paid up front and the guardian's bond is locked for that policy. If health drops below the borrower's trigger, the guardian repays just enough debt to reach the target, using the borrower's buffer first and then a capped advance from its own funds, which the borrower repays. A guardian that sits out past its deadline loses part of its bond to the borrower, and anyone can trigger that.
 
-How the Stellar stack is used: the Sentinel Soroban contract is itself the borrower in a live Blend v2 testnet pool (Blend's `submit` needs the position owner's signature), computes health on-chain from the pool's reserve data, verifies ed25519 quote signatures on-chain with replay protection, and moves USDC for premiums, bonds, rescues and advances. A Python guardian agent (no dependencies) signs quotes, runs a deterministic policy engine that refuses unprofitable or unsafe jobs, logs each decision on chain, and sends the rescue.
+How the Stellar stack is used: the Sentinel Soroban contract is itself the borrower in a live Blend v2 testnet pool (one contract serves many borrowers, with a per-owner ledger inside the shared position) (Blend's `submit` needs the position owner's signature), computes health on-chain from the pool's reserve data, verifies ed25519 quote signatures on-chain with replay protection, and moves USDC for premiums, bonds, rescues and advances. A Python guardian agent (no dependencies) signs quotes, runs a deterministic policy engine that refuses unprofitable or unsafe jobs, logs each decision on chain, and sends the rescue.
 
 What is real and what is simulated (also in the README): the Blend position, health maths, quotes, premium, bond, advance, rescue, flag and slash are real testnet transactions. The collateral price move is simulated with a price feed we control, because a crash cannot be ordered on demand. One person runs the owner and all three guardians in the demo. Not built: x402, Hedera logs, ENS names, an AI model for explanations (they are templated), a database or React dashboard.
 
 ## Additional info for judges
-- Verify in 2 minutes, no wallet needed: open the contract link above; open `evidence.json` in the repo (22 transactions, each with an explorer link); open the guardian ledger, which sums every contract event into guardian profit and loss.
-- Reference run: health 1.6150, then 1.2113 after the simulated price drop, then 1.5000 after the rescue (192.49 USDC repaid: 118.81 from the buffer, 73.68 advanced by the guardian, fee 1.19). Premium 5.51 USDC (volatility plus expected advance loss), bond 20, slash 10 USDC to the owner.
-- Replay it yourself: `./scripts/demo.sh` (about 8 minutes, needs Stellar CLI 30+, Rust 1.84+ with the wasm32v1-none target, curl, python3; it uses one drop from Blend's public testnet faucet and throwaway accounts).
-- 40 contract tests (`cargo test`) and 22 agent tests (`python3 -m unittest discover -s agent/tests`). MIT licensed. Testnet only, not audited.
+- Verify in 2 minutes, no wallet needed: open the contract link above; open `evidence.json` in the repo (27 transactions, each with an explorer link); open the guardian ledger, which sums every contract event into guardian profit and loss.
+- Reference run: health 1.6150, then 1.2113 after the simulated price drop, then 1.5000 after the rescue (192.49 USDC repaid: 118.81 from the buffer, 73.68 advanced by the guardian, fee 1.19). Premium 5.50 USDC (volatility plus expected advance loss), bond 20, slash 10 USDC to the owner.
+- Replay it yourself: `./scripts/demo.sh` (about 10 minutes, needs Stellar CLI 30+, Rust 1.84+ with the wasm32v1-none target, curl, python3; it uses one drop from Blend's public testnet faucet and throwaway accounts).
+- 44 contract tests (`cargo test`) and 22 agent tests (`python3 -m unittest discover -s agent/tests`). MIT licensed. Testnet only, not audited.
 - Independent review notes (three judge passes were run) are reflected in the README's Limits section.
 - Economics and what is not yet validated (no users or pilots yet): docs/market.md in the repo.
 - Blend (blend-capital) provides the lending pool, faucet and the mock price-feed wasm used for the test feed; the design is original to this project.
