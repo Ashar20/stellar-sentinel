@@ -7,7 +7,7 @@
 - Live site: [stellar-sentinel-sooty.vercel.app](https://stellar-sentinel-sooty.vercel.app) (interactive rescue model and every transaction)
 - Pitch deck: [/pitch](https://stellar-sentinel-sooty.vercel.app/pitch/)
 - Run it: `./scripts/demo.sh` (one command, about 3 minutes, no wallet needed)
-- Every transaction from a reference run: [`evidence.json`](https://github.com/Ashar20/stellar-sentinel/blob/9f8747440cc580d55600ba51f247f7947fc497e4/evidence.json)
+- Every transaction from a reference run: [`evidence.json`](https://github.com/Ashar20/stellar-sentinel/blob/dea55c8247375d33700d409c4f1aa3a102a6a6fa/evidence.json)
 
 ## The problem
 
@@ -86,8 +86,8 @@ Hand check at 4,000: collateral 0.5 × 4,000 × 0.85 = 1,700; debt 1,000 ÷ 0.95
 | `flag`, `slash` | anyone | Hold an idle guardian to account |
 | `health`, `settings`, `settings_hash`, `state`, `stake_of` | anyone | Read state |
 
-Source: [`contracts/sentinel/src/lib.rs`](https://github.com/Ashar20/stellar-sentinel/blob/9f8747440cc580d55600ba51f247f7947fc497e4/contracts/sentinel/src/lib.rs). Tests with a mock pool and feed:
-[`contracts/sentinel/src/test.rs`](https://github.com/Ashar20/stellar-sentinel/blob/9f8747440cc580d55600ba51f247f7947fc497e4/contracts/sentinel/src/test.rs) (26 tests).
+Source: [`contracts/sentinel/src/lib.rs`](https://github.com/Ashar20/stellar-sentinel/blob/dea55c8247375d33700d409c4f1aa3a102a6a6fa/contracts/sentinel/src/lib.rs). Tests with a mock pool and feed:
+[`contracts/sentinel/src/test.rs`](https://github.com/Ashar20/stellar-sentinel/blob/dea55c8247375d33700d409c4f1aa3a102a6a6fa/contracts/sentinel/src/test.rs) (26 tests).
 
 ## Limits
 
