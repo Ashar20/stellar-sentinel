@@ -11,7 +11,7 @@ LEDGER = "agent-ledger.jsonl"
 def _latest_ledger() -> int:
     import urllib.request
     req = urllib.request.Request("https://soroban-testnet.stellar.org", method="POST",
-        data=b'{"jsonrpc":"2.0","id":1,"method":"getLatestLedger"}', headers={"content-type": "application/json"})
+        data=b'{"jsonrpc":"2.0","id":1,"method":"getLatestLedger"}', headers={"content-type": "application/json", "user-agent": "sentinel-agent/1"})
     return json.load(urllib.request.urlopen(req, timeout=10))["result"]["sequence"]
 
 
@@ -44,7 +44,7 @@ def tick(*, contract, owner, key, token, ledger=LEDGER, params=Params(), echo=pr
     link = ""
     if d.code != WAIT:
         try:
-            send(contract, key, "log_decision", guardian=me, owner=owner, code=d.code, memo=d.memo())
+            send(contract, key, "log_decision", guardian=me, owner=owner, code=d.code, memo=json.dumps(d.memo()))
         except ChainError as e:
             echo(f"could not log the decision: {e}")
     if d.code == ACT:
@@ -52,7 +52,7 @@ def tick(*, contract, owner, key, token, ledger=LEDGER, params=Params(), echo=pr
             # the contract pulls the advance with an allowance: grant a little more than needed
             send(token, key, "approve", **{"from": me, "spender": contract,
                  "amount": str(int((plan["advance"] * 1.05 + 1) * S7)),
-                 "expiration_ledger": int(_latest_ledger()) + 2000})
+                 "live_until_ledger": int(_latest_ledger()) + 2000})
         link = send(contract, key, "rescue", owner=owner)
         echo(f"rescue sent {link}")
     record(ledger, kind=d.name, hf=hf, plan=plan, net_act=d.net_act, link=link, reasons=d.reasons)
