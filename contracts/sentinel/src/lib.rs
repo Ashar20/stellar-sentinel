@@ -545,11 +545,18 @@ impl Sentinel {
             return Err(Error::BadAmount);
         }
         let me = env.current_contract_address();
-        let amount = amount.min(owed_debt(&env, &s));
-        if amount <= 0 {
+        let token = TokenClient::new(&env, &s.debt_asset);
+        // Pull exactly what the owner asked for (their signature covers this amount), repay no more
+        // than the debt, which grows every ledger, and hand any excess straight back.
+        token.transfer(&owner, &me, &amount);
+        let pay = amount.min(owed_debt(&env, &s));
+        if pay <= 0 {
             return Err(Error::NothingToRepay);
         }
-        TokenClient::new(&env, &s.debt_asset).transfer(&owner, &me, &amount);
+        if amount > pay {
+            token.transfer(&me, &owner, &(amount - pay));
+        }
+        let amount = pay;
         authorize_transfer(&env, &s.debt_asset, &s.pool, amount);
         PoolClient::new(&env, &s.pool).submit(
             &me,

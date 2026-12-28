@@ -906,3 +906,23 @@ fn quote_terms_longer_than_25_days_are_refused() {
     let q = fx.quote(S7, 20 * S7, 0, 60, 26 * 86_400);
     assert_eq!(fx.sentinel.try_buy_protection(&fx.owner, &q, &fx.sign(&q)), Err(Ok(Error::BadTerm)));
 }
+
+#[test]
+fn repaying_more_than_the_debt_returns_the_excess() {
+    let fx = Fx::new();
+    fx.open_position(); // 1000 borrowed
+    let before = fx.bal(&fx.owner);
+    fx.sentinel.repay(&fx.owner, &(1_500 * S7));
+    let spent = before - fx.bal(&fx.owner);
+    assert!(spent > 990 * S7 && spent < 1_010 * S7, "spent {}", spent);
+    assert_eq!(fx.sentinel.try_repay(&fx.owner, &S7), Err(Ok(Error::NothingToRepay)));
+}
+
+#[test]
+fn the_owner_can_close_the_position_completely() {
+    let fx = Fx::new();
+    fx.open_position();
+    fx.sentinel.repay(&fx.owner, &(1_500 * S7));
+    fx.sentinel.withdraw_collateral(&fx.owner, &fx.coll, &(S7 / 2));
+    assert_eq!(TokenClient::new(&fx.env, &fx.coll).balance(&fx.owner), 10 * S7);
+}

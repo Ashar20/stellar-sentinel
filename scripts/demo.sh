@@ -107,6 +107,10 @@ echo "   waiting 65s for the guardian's deadline..."; sleep 65
 call $SENT "$OWNER_KEY" slash --owner "$OWNER" 2>&1 | link "slash the silent guardian's bond after its deadline (anyone)"
 echo "   guardian stake left: $(python3 -c "print(int($(read_ $SENT stake_of --guardian "$WIN" | tr -d '"'))/1e7)") USDC"
 
+say "Clean up: the owner repays the remaining debt and takes the collateral back, so the shared pool is left as it was found"
+call $SENT "$OWNER_KEY" repay --owner "$OWNER" --amount $((1500*S7)) 2>&1 | link "owner repays the remaining Blend debt (excess is returned)"
+call $SENT "$OWNER_KEY" withdraw_collateral --owner "$OWNER" --asset $WETH --amount $((S7/2)) 2>&1 | link "owner withdraws the collateral"
+
 say "10/10  Done. Save the on-chain log and the run record"
 stellar events --id $SENT --network $NET --start-ledger $L0 --output json 2>/dev/null | python3 -c '
 import sys, json
