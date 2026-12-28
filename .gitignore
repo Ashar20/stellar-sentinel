@@ -4,3 +4,4 @@ target/
 *.secret
 .DS_Store
 node_modules/
+contracts/sentinel/test_snapshots/

@@ -4,8 +4,9 @@
 
 - Contract (testnet): [`CAZIFQCZZ3C5AFM45KVEU2VD3ULSRUX677V2NRJPH643EQM2W7IJIVUH`](https://stellar.expert/explorer/testnet/contract/CAZIFQCZZ3C5AFM45KVEU2VD3ULSRUX677V2NRJPH643EQM2W7IJIVUH)
 - Lending pool it protects: Blend testnet pool [`CCEBVDYM…HGF`](https://stellar.expert/explorer/testnet/contract/CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF)
+- Live site: [stellar-sentinel.vercel.app](https://stellar-sentinel.vercel.app) (interactive rescue model and every transaction)
 - Run it: `./scripts/demo.sh` (one command, about 3 minutes, no wallet needed)
-- Every transaction from a reference run: [`evidence.json`](evidence.json)
+- Every transaction from a reference run: [`evidence.json`](https://github.com/Ashar20/stellar-sentinel/blob/7f954a39a010f0b0d499b7e48df733702eb3eb10/evidence.json)
 
 ## The problem
 
@@ -45,7 +46,7 @@ Needs the [Stellar CLI](https://developers.stellar.org/docs/tools/cli) 30+, Rust
 `wasm32v1-none` target, `curl` and `python3`.
 
 ```bash
-git clone <this repo> && cd stellar-sentinel
+git clone https://github.com/Ashar20/stellar-sentinel.git && cd stellar-sentinel
 ./scripts/demo.sh
 ```
 
@@ -77,8 +78,8 @@ Hand check at 4,000: collateral 0.5 × 4,000 × 0.85 = 1,700; debt 1,000 ÷ 0.95
 | `flag`, `slash` | anyone | Hold an idle guardian to account |
 | `health`, `settings`, `state`, `stake_of` | anyone | Read state |
 
-Source: [`contracts/sentinel/src/lib.rs`](contracts/sentinel/src/lib.rs). Tests with a mock pool and feed:
-[`contracts/sentinel/src/test.rs`](contracts/sentinel/src/test.rs) (20 tests).
+Source: [`contracts/sentinel/src/lib.rs`](https://github.com/Ashar20/stellar-sentinel/blob/7f954a39a010f0b0d499b7e48df733702eb3eb10/contracts/sentinel/src/lib.rs). Tests with a mock pool and feed:
+[`contracts/sentinel/src/test.rs`](https://github.com/Ashar20/stellar-sentinel/blob/7f954a39a010f0b0d499b7e48df733702eb3eb10/contracts/sentinel/src/test.rs) (20 tests).
 
 ## Built with
 
