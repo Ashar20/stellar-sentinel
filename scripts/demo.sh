@@ -151,4 +151,4 @@ print("   %d contract events saved to evidence/last-events.json" % len(ev))'
 SENT=$SENT FEED=$FEED POOL=$POOL OWNER=$OWNER SECOND=$B WIN=$WIN H0=$H0 H1=$H1 H2=$H2 HB0=$HB0 HB1=$HB1 TXLOG=$TXLOG python3 scripts/make_evidence.py
 echo "   Sentinel contract: https://stellar.expert/explorer/testnet/contract/$SENT"
 echo "   Blend pool:        https://stellar.expert/explorer/testnet/contract/$POOL"
-echo "   Keeper ledger:     $($AG ledger | tr -d '\n ')"
+echo "   Keeper ledger:     $($AG ledger --ledger evidence/agent-ledger.jsonl | tr -d '\n ')"

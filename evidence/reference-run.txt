@@ -5,76 +5,89 @@
 
 
 2/10  Create four throwaway testnet accounts: an owner and three guardians
-✅ Account sentinel-owner-1798454427 funded on "Test SDF Network ; September 2015"
-✅ Account sentinel-aurora-1798454427 funded on "Test SDF Network ; September 2015"
-✅ Account sentinel-basalt-1798454427 funded on "Test SDF Network ; September 2015"
-✅ Account sentinel-cinder-1798454427 funded on "Test SDF Network ; September 2015"
-   owner    GCMN6MX5CA4HVF72TGVWXZTWYYPRVDLPYCEKH6PNJNFHSU36U3VDROFF
-   aurora   GC4UE4VLZE6I7ROENE7SDLDTIUI7D3VTBRKYLY6IOYLZUUW5MPFPESH4
-   basalt   GA536OZXMSKTHVXZFNG527BORU52NT7QGO5TA77LNBKRFJ6H7YMXHGKP
-   cinder   GBQFSJ2775OADXLQ7747A2SUB2XQQWK2WCGFZZG25L7PYPZYKSUYWK2I
+✅ Account sentinel-owner-1798457464 funded on "Test SDF Network ; September 2015"
+✅ Account sentinel-second-1798457464 funded on "Test SDF Network ; September 2015"
+✅ Account sentinel-aurora-1798457464 funded on "Test SDF Network ; September 2015"
+✅ Account sentinel-basalt-1798457464 funded on "Test SDF Network ; September 2015"
+✅ Account sentinel-cinder-1798457464 funded on "Test SDF Network ; September 2015"
+   owner    GC6QZWBSLCDC5DYCIKULOS6ADEDWWYLPG35BBKVSDCVFOBN4G3LAYCOJ
+   second   GCMDIVYTPOJDM2GNUY47C3ONJWXQ34TYERRCCG7R6KUEZXJXVWQ2H675 (a second borrower on the same contract)
+   aurora   GCCYFFUBOMQZ3JP3RKUMBITCCKQ3QMPYS2WGSX3QRYO7EVHEJS2IB64M
+   basalt   GCQDNKCUKLRDOWM4UTUJRRFXAIFZZCAOZWFXVM4ZP3D2HWUWIAOEH6CM
+   cinder   GB3LCDBGWXG5T46OII7PEX3O432NOSK3TJNJYGOA6YLXZV7GZSM5NMOO
 
 3/10  Take one drop from Blend's public testnet faucet (1000 USDC, 0.5 wETH)
-   tx: https://stellar.expert/explorer/testnet/tx/c400ea53902e3355fdf2c987c1c43bbc210e7e9a1ed1a6a0ec3e090116bc3c69
+   tx: https://stellar.expert/explorer/testnet/tx/2edbc08fcbc6e84c2ca46a6a929b65cf257c5c5f17eb8ca4bffdc0ecc3112b73
 
 4/10  Deploy a test price feed (SIMULATED: stands in for a market price move) and Sentinel
-   tx: https://stellar.expert/explorer/testnet/tx/51c8e6d29f7bf58d3bff554acb098abe2b7f3a036a7ac63ecc5fcec1062cf995
-   tx: https://stellar.expert/explorer/testnet/tx/ca0b6a4dba911c4c010fd023245c637e2063eb284149284fc5a3020b5691c29b
-   feed     CBTC3WXHOVE2NYFNAYEB4A3XCBASA2R75QAJTYZIQEBYJ6IFEJKC5DZ6
-   sentinel CDWMQNTDAWRZA6EHWVMFZVXI2WDY7BCOEEMZD5BAUOTDHNVHGRV7F5XJ
+   tx: https://stellar.expert/explorer/testnet/tx/e2c187a3dc8866aac618647f34b904c0f233ac2e4c954d3c54f593caec92935a
+   tx: https://stellar.expert/explorer/testnet/tx/29143c097b6db6d4d15844bc96ea4613b0deb6d30bf2d33f550d00c5409d09d0
+   feed     CCNUEKHLP27JIV4NBOQIHNRAHRJ5VO7VO6EEVHD6VDZUQMZAJ6QUTIWY
+   sentinel CCCSIUPSIAN4LXK44QSMFB6PF3BNY644IMPT5BXUQ354XGAYDZPNJPC5
 
 5/10  Open a REAL position in the Blend pool through Sentinel: 0.5 wETH collateral, borrow 1000 USDC
-   tx: https://stellar.expert/explorer/testnet/tx/58e8db9656e8a9abd85ec25468151fa2296358d5ebcec84d90f51b9fa487f2d0
-   tx: https://stellar.expert/explorer/testnet/tx/7478349fc897c36cde6941712effa4c730ceaa2f8f029d5a55653abd754fd7d8
-   tx: https://stellar.expert/explorer/testnet/tx/343141433144d588c4995a9ad38d36e5ad896e34e5543c5b607e3162c08f3cbf
+   tx: https://stellar.expert/explorer/testnet/tx/8e0c2d4c7abc92d1d9106a076d580ad97723e43d3527e48f960d23c9f0d83f9d
+   tx: https://stellar.expert/explorer/testnet/tx/737db1bedb0ad3255f6e07a3fa1677a0afc269eaaa6e89ccd2b2e914b61ef4ba
+   tx: https://stellar.expert/explorer/testnet/tx/dc31422f4cea85b979bfcd75b88606de88c6504f2a87a73cdbbddc5d17276df4
    health: 1.6150
 
+5b/10  A second borrower uses the SAME contract: 4000 XLM collateral, 400 USDC borrowed (their own position, their own rules)
+   tx: https://stellar.expert/explorer/testnet/tx/6343334df7bbc65c3dc3dd7ec241b45452ba6cca84c0ecb6fb88d812ddc685b9
+   tx: https://stellar.expert/explorer/testnet/tx/e76cfadd790d078b36b7adf096173386d50c5757d68d450ad87e4821df8319d4
+   tx: https://stellar.expert/explorer/testnet/tx/243afeba3b01585a6531f6e24049e43200bdc78caf307d3d8ffb17e9044d5a04
+   second borrower health: 3.5910
+   the first borrower tries to take 100 XLM of the second borrower's collateral (must be refused):
+   refused: Error(Contract, #31)
+
 6/10  Three guardians stake 50 USDC each and register a quote key
-   tx: https://stellar.expert/explorer/testnet/tx/e6f93beb81bec27d530ddd1b3344cce03613f3ca48171e6e2767df4397917583
-   tx: https://stellar.expert/explorer/testnet/tx/d40b4a466efb4b874b1e51eb0d88f59651d22f23865090e80df056c498973cd3
-   tx: https://stellar.expert/explorer/testnet/tx/ec3a3120c7b6e5ec459417f374d0e50d4a254a27d9a6b0cfa572f63673ef307d
-   tx: https://stellar.expert/explorer/testnet/tx/7b37f9ee373645626bd92042cb311164d6bd97004672dce9ab391f90ee11dd9e
-   tx: https://stellar.expert/explorer/testnet/tx/8ff70961e8db19e11b672c576510b1593a6b03372cd6275f3db6071e4ef64ab1
-   tx: https://stellar.expert/explorer/testnet/tx/c37af209260f5caa891914fab60afc812f19a8c43705a45dcaf2fd119c13f113
-   tx: https://stellar.expert/explorer/testnet/tx/0781cdcc231046851c67fe0b6440e5f179ff922909e908947f182c632b32c87b
+   tx: https://stellar.expert/explorer/testnet/tx/e34e6df4b2c8fd52d56158705e761a84bedcab539c78f025585894e9328d65e9
+   tx: https://stellar.expert/explorer/testnet/tx/e5c7bc847633e8022b544529997313885dca250c658821e8460ef1e1a462c652
+   tx: https://stellar.expert/explorer/testnet/tx/252ce1a38803966db8a20ed0db346a09731982e999f922de031d4c4d25c07594
+   tx: https://stellar.expert/explorer/testnet/tx/b8986eabfe65f14e69c05687e6a290914756d2cf73ddf36a27d920d9a6fd87f1
+   tx: https://stellar.expert/explorer/testnet/tx/ae9adec073bb87134af86453145284fb6f004c7685882c89926cc5979fc78bb6
+   tx: https://stellar.expert/explorer/testnet/tx/35ac906d7f8451489d3ecb4431c83e35470b30cf6b7da48baa8244f0d007afa5
+   tx: https://stellar.expert/explorer/testnet/tx/a7a443d3a8848de58cc69ce1aa37cf28e761459a2c7a52bc0d9048ef498be344
 
 7/10  The owner asks all three for a quote and buys the cheapest (premium paid, bond locked)
    guardian        premium   bond  advance  deadline  note
-   GC4UE4…ESH4       5.51     20       80       60s  daily vol 3.0% (CoinGecko 14-day ETH); advance default risk 5%
-   GA536O…HGKP       8.12     30      120       90s  daily vol 3.0% (CoinGecko 14-day ETH); advance default risk 5%
-   GBQFSJ…         declined: trigger 1.30 is below my minimum 1.40
-   buying from GC4UE4…ESH4 for 5.51 USDC
-      tx: https://stellar.expert/explorer/testnet/tx/d7a2f4e1de5022b65e421b4c728d9e0e8f5acc65d7c0e55d61324175d0d8886f
-   policy guardian: GC4UE4VLZE6I7ROENE7SDLDTIUI7D3VTBRKYLY6IOYLZUUW5MPFPESH4
+   GCCYFF…B64M       5.50     20       80       60s  daily vol 2.9% (CoinGecko 14-day ETH); advance default risk 5%
+   GCQDNK…H6CM       8.10     30      120       90s  daily vol 2.9% (CoinGecko 14-day ETH); advance default risk 5%
+   GB3LCD…         declined: trigger 1.30 is below my minimum 1.40
+   buying from GCCYFF…B64M for 5.50 USDC
+      tx: https://stellar.expert/explorer/testnet/tx/762e4384370c49c2bf3474c94b87ca5ebe391f9cab3283a8cd58aeae94fa64cc
+   policy guardian: GCCYFFUBOMQZ3JP3RKUMBITCCKQ3QMPYS2WGSX3QRYO7EVHEJS2IB64M
 
 8/10  wETH falls 4000 -> 3000; the guardian's keeper checks its policy engine and rescues (buffer first, then its own money)
-   tx: https://stellar.expert/explorer/testnet/tx/a14730f25db48f578f44563bd92bf704ec5aaa38e6c4794b107b2cb0fb1f077f
+   tx: https://stellar.expert/explorer/testnet/tx/d8483eb5d420d38018fae053aa47c50e01cb3e011fa2127f049c52d6915fff8f
    health after drop: 1.2113
    health 1.2113 (trigger 1.3000) -> act: health 1.211 < trigger 1.300; repay 192.49 (advance 73.68); fee 1.19 vs cost 3.73; refusing would risk a 10.00 slash
-   rescue sent https://stellar.expert/explorer/testnet/tx/1aac79b19ad7a9fa38d45ea5141591816011cdec7a58f31d2dd0e3c0b6311630
+   rescue sent https://stellar.expert/explorer/testnet/tx/b50029f95275f1c76d1c8f7d1753edc27e01ecf80a63c9d48a93e8ed0a17ed60
    health after rescue: 1.5000
-   advance the owner now owes the guardian: 73.6777181 USDC
-   tx: https://stellar.expert/explorer/testnet/tx/ad1e05a39ed280628536d5178a90e7df606b3822687379141fbbce61bd59bc8f
+   second borrower health after the first one's rescue: 3.5910 (was 3.5910)
+   advance the owner now owes the guardian: 73.678738 USDC
+   tx: https://stellar.expert/explorer/testnet/tx/b90626f19630757bb05c375c995d805c4a49ec3319aaadf93672d172032d33a0
 
 9/10  wETH falls to 2400 and the guardian goes silent: anyone flags, then slashes after the 60 s deadline
-   tx: https://stellar.expert/explorer/testnet/tx/6ab8243439d19f722638f5615d04ce52654f30b581cbcffe0b519c3efecbf1f7
-   tx: https://stellar.expert/explorer/testnet/tx/a93c199aea8513bbe6e4700a0990caacdf8af43e3bd039c7890b96143849d5b5
+   tx: https://stellar.expert/explorer/testnet/tx/1d5b30b70102d62a4bb600177f7c7d0e6c0964963e91024fc824c7bd03bb11b1
+   tx: https://stellar.expert/explorer/testnet/tx/1e6e0210c3ee916b0075521ecb88ddbf2308e4df08dfcc3e329f6b6471399e1d
    waiting 65s for the guardian's deadline...
-   tx: https://stellar.expert/explorer/testnet/tx/d54afebe92dbc3d219536f4377e4b7b8aaa443f3465fd912d5190801d87ac9b7
+   tx: https://stellar.expert/explorer/testnet/tx/b95e1293bccca967e55465f27ea418b08da70c3b7d801cb790881b91cd0392be
    guardian stake left: 40.0 USDC
 
 Clean up: the owner repays the remaining debt and takes the collateral back, so the shared pool is left as it was found
-   tx: https://stellar.expert/explorer/testnet/tx/7dca01c790c9a1ab0de0befe2503d58245e718c7d2f14c5e88dd3d8e3bca60e2
-   tx: https://stellar.expert/explorer/testnet/tx/197d82698f1f516a39b55c692304a960511b8edb83956655ea4f2c08cdd359a6
+   tx: https://stellar.expert/explorer/testnet/tx/bddefb8343c051f7ba7de642e507b4ba4a2c6ff069456bce42e85afc0d1b77d2
+   tx: https://stellar.expert/explorer/testnet/tx/730c58b2179e21cdc8c3c17fe524226fb245609735f0d107fc5a13f1dac7cf66
+   tx: https://stellar.expert/explorer/testnet/tx/307ca7e8f0d389528d24dece161df4efc810f706b047fd84ddbd2fb3f0a6ab85
+   tx: https://stellar.expert/explorer/testnet/tx/e1890bdb070b5c94701ed389454967484f25ffc9d5da5e05ff4e6b8ead190aa7
 
 10/10  Done. Save the on-chain log and the run record
    7 contract events saved to evidence/last-events.json
    run record saved to evidence/last-run.json
    copied to web/events.json, web/evidence.json and evidence.json
-   Sentinel contract: https://stellar.expert/explorer/testnet/contract/CDWMQNTDAWRZA6EHWVMFZVXI2WDY7BCOEEMZD5BAUOTDHNVHGRV7F5XJ
+   Sentinel contract: https://stellar.expert/explorer/testnet/contract/CCCSIUPSIAN4LXK44QSMFB6PF3BNY644IMPT5BXUQ354XGAYDZPNJPC5
    Blend pool:        https://stellar.expert/explorer/testnet/contract/CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF
    Keeper ledger:     {"rescues":0,"refused":0,"fees_earned":0.0,"advances_made":0.0}
-./scripts/demo.sh: line 19: 12876 Terminated: 15          $AG serve --profile $N --guardian-key "$K" --seed-file /tmp/sentinel-$RUN-$N.seed --contract $SENT --port $((8800+i)) > /dev/null 2>&1
-./scripts/demo.sh: line 19: 12911 Terminated: 15          $AG serve --profile $N --guardian-key "$K" --seed-file /tmp/sentinel-$RUN-$N.seed --contract $SENT --port $((8800+i)) > /dev/null 2>&1
-./scripts/demo.sh: line 19: 12946 Terminated: 15          $AG serve --profile $N --guardian-key "$K" --seed-file /tmp/sentinel-$RUN-$N.seed --contract $SENT --port $((8800+i)) > /dev/null 2>&1
+./scripts/demo.sh: line 19: 17839 Terminated: 15          $AG serve --profile $N --guardian-key "$K" --seed-file /tmp/sentinel-$RUN-$N.seed --contract $SENT --port $((8800+i)) > /dev/null 2>&1
+./scripts/demo.sh: line 19: 17874 Terminated: 15          $AG serve --profile $N --guardian-key "$K" --seed-file /tmp/sentinel-$RUN-$N.seed --contract $SENT --port $((8800+i)) > /dev/null 2>&1
+./scripts/demo.sh: line 19: 17919 Terminated: 15          $AG serve --profile $N --guardian-key "$K" --seed-file /tmp/sentinel-$RUN-$N.seed --contract $SENT --port $((8800+i)) > /dev/null 2>&1
 exit 0
