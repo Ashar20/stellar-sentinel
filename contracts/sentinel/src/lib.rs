@@ -216,6 +216,25 @@ pub struct Slashed {
     pub amount: i128,
 }
 
+#[contractevent]
+pub struct Flagged {
+    #[topic]
+    pub owner: Address,
+    pub guardian: Address,
+    pub hf: i128,
+    /// Ledger time after which the guardian can be slashed if the position is still unhealthy.
+    pub slashable_at: u64,
+}
+
+#[contractevent]
+pub struct AdvanceRepaid {
+    #[topic]
+    pub owner: Address,
+    pub guardian: Address,
+    pub amount: i128,
+    pub still_owed: i128,
+}
+
 /// The guardian's own record of a decision (act, refuse, wait), for the public audit trail.
 #[contractevent]
 pub struct Decision {
@@ -481,6 +500,13 @@ impl Sentinel {
             st.owed_to = None;
         }
         save_state(&env, &owner, &st);
+        AdvanceRepaid {
+            owner,
+            guardian: to,
+            amount,
+            still_owed: st.owed,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -638,7 +664,9 @@ impl Sentinel {
 
         let token = TokenClient::new(&env, &s.debt_asset);
         if advance > 0 {
-            token.transfer(&guardian, &me, &advance);
+            // Pulled with the allowance the guardian granted this contract (`approve`), because the
+            // exact amount depends on interest accrued by the ledger the transaction lands in.
+            token.transfer_from(&me, &guardian, &me, &advance);
         }
         authorize_transfer(&env, &s.debt_asset, &s.pool, total);
         pool.submit(
@@ -712,11 +740,18 @@ impl Sentinel {
         if env.ledger().timestamp() >= p.expires_at && st.flagged_at == 0 {
             return Err(Error::PolicyExpired);
         }
-        let healthy = health_of(&env, &s)? >= s.trigger_hf;
-        if healthy {
+        let hf = health_of(&env, &s)?;
+        if hf >= s.trigger_hf {
             st.flagged_at = 0;
         } else if st.flagged_at == 0 {
             st.flagged_at = env.ledger().timestamp();
+            Flagged {
+                owner: owner.clone(),
+                guardian: p.guardian.clone(),
+                hf,
+                slashable_at: st.flagged_at + p.deadline_secs,
+            }
+            .publish(&env);
         }
         save_state(&env, &owner, &st);
         Ok(())

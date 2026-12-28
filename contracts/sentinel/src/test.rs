@@ -289,6 +289,12 @@ impl<'a> Fx<'a> {
     /// term 1 h) with the given advance limit.
     fn arm_with(&self, buffer: i128, advance_cap: i128) {
         self.enlist();
+        TokenClient::new(&self.env, &self.debt).approve(
+            &self.guardian,
+            &self.sentinel.address,
+            &(300 * S7),
+            &(self.env.ledger().sequence() + 100_000),
+        );
         if buffer > 0 {
             self.sentinel.fund_buffer(&self.owner, &buffer);
         }

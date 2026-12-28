@@ -8,6 +8,13 @@ from .policy import ACT, WAIT, Params, decide
 LEDGER = "agent-ledger.jsonl"
 
 
+def _latest_ledger() -> int:
+    import urllib.request
+    req = urllib.request.Request("https://soroban-testnet.stellar.org", method="POST",
+        data=b'{"jsonrpc":"2.0","id":1,"method":"getLatestLedger"}', headers={"content-type": "application/json"})
+    return json.load(urllib.request.urlopen(req, timeout=10))["result"]["sequence"]
+
+
 def record(path: str, **row):
     row["t"] = int(time.time())
     with open(path, "a") as f:
@@ -41,6 +48,11 @@ def tick(*, contract, owner, key, token, ledger=LEDGER, params=Params(), echo=pr
         except ChainError as e:
             echo(f"could not log the decision: {e}")
     if d.code == ACT:
+        if plan and plan["advance"] > 0:
+            # the contract pulls the advance with an allowance: grant a little more than needed
+            send(token, key, "approve", **{"from": me, "spender": contract,
+                 "amount": str(int((plan["advance"] * 1.05 + 1) * S7)),
+                 "expiration_ledger": int(_latest_ledger()) + 2000})
         link = send(contract, key, "rescue", owner=owner)
         echo(f"rescue sent {link}")
     record(ledger, kind=d.name, hf=hf, plan=plan, net_act=d.net_act, link=link, reasons=d.reasons)
@@ -53,6 +65,8 @@ def watch(*, once=False, interval=15, **kw):
             tick(**kw)
         except Exception as e:  # a stale price or RPC hiccup must not kill the keeper
             print("check failed:", e)
+            if once:
+                raise SystemExit(1)
         if once:
             return
         time.sleep(interval)

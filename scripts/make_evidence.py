@@ -30,3 +30,10 @@ out = {
 }
 json.dump(out, open("evidence/last-run.json", "w"), indent=2)
 print("   run record saved to evidence/last-run.json")
+
+# the static site reads these two files
+import shutil
+shutil.copy("evidence/last-events.json", "web/events.json")
+shutil.copy("evidence/last-run.json", "web/evidence.json")
+shutil.copy("evidence/last-run.json", "evidence.json")
+print("   copied to web/events.json, web/evidence.json and evidence.json")
