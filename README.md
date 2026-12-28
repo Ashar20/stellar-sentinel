@@ -17,9 +17,12 @@ buys: guardians can compete on price, and each one puts money behind showing up.
 
 ## How it works
 
-1. **Sentinel holds your position.** One Sentinel contract serves one borrower. You deposit and borrow
+1. **Sentinel holds your position.** One Sentinel contract serves many borrowers. You deposit and borrow
    through it, so the Blend pool sees Sentinel as the borrower. (Blend's `submit` needs the position
-   owner's signature, so a helper can only act for you if the contract itself is the owner.)
+   owner's signature, so a helper can only act for you if the contract itself is the owner.) Blend sees
+   one combined position, so the contract keeps a ledger of each owner's share (collateral and debt in
+   pool tokens) from the change each request makes. Health, rescues, caps and limits use that share,
+   never the total, and a request that would take more than an owner's share is rejected.
 2. **You set the rules:** trigger health, target health, a cap per rolling 24 hours, a fee.
 3. **Guardians quote.** Each guardian stakes USDC and registers an ed25519 quote key. A guardian's
    agent prices cover from recent ETH volatility and signs a quote: premium, bond, advance limit,
@@ -121,8 +124,9 @@ Agent: [`agent/`](https://github.com/Ashar20/stellar-sentinel/tree/11b9180fa68eb
 
 ## Limits
 
-- One borrower per contract. Sharing one pool position between owners would let one borrow against another's collateral, so the contract refuses any other owner.
-- The price source is whatever feed the owner configures; a quote is signed against those settings. Slash size is a fraction of the bond, not of the loan.
+- Borrowers on one contract share one Blend position. The contract keeps each owner's share separately and refuses to let an owner borrow against, withdraw or repay what is not theirs, and it checks every owner's health on their own share. But Blend itself liquidates the combined position, so if the price fell past every guardian's reach, a Blend liquidation would hit all owners on that contract together. The pool and the price feed are fixed when the contract is deployed (not chosen by each owner), so no owner can point their rules at a feed that overstates their collateral.
+- Blend's own liquidation auctions change the position without going through this contract, so the ledger would then differ from the pool. Demo and tests do not cover that case.
+- The price source is the feed fixed at deployment; a quote is signed against each owner's settings. Slash size is a fraction of the bond, not of the loan.
 - A guardian's advance is an unsecured loan to the owner until repaid. While it is owed the contract refuses the owner's `borrow`, `withdraw_collateral` and `withdraw_buffer`, but it cannot force repayment; the guardian's policy engine prices that risk, and the contract caps it at the quoted limit.
 - Testnet only, not audited.
 

@@ -45,12 +45,12 @@ A single crate: `cargo test -p <name>`.
 
 ## Deploy and invoke
 
-`./scripts/demo.sh` deploys and drives everything on testnet. To deploy by hand, one Sentinel serves one borrower, so the constructor takes the owner:
+`./scripts/demo.sh` deploys and drives everything on testnet. To deploy by hand (one Sentinel serves many borrowers; the pool and price feed are fixed at deployment):
 
 ```sh
 stellar contract deploy --wasm target/wasm32v1-none/release/sentinel.wasm \
   --source-account <identity> --network testnet -- \
-  --owner <G-address> --stake_token <asset contract> --min_stake 100000000 --slash_bps 5000 --min_deadline_secs 60
+  --stake_token <asset contract> --min_stake 100000000 --slash_bps 5000 --min_deadline_secs 60 --pool <blend pool> --feed <price feed>
 stellar contract invoke --id <contract id> --network testnet -- -h   # generated CLI for every function
 ```
 

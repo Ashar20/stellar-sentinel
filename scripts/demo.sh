@@ -52,7 +52,7 @@ echo "   owner    $OWNER"; echo "   second   $B (a second borrower on the same c
 say "3/10  Take one drop from Blend's public testnet faucet (1000 USDC, 0.5 wETH)"
 curl -s -m 30 "$FAUCET/getAssets?userId=$OWNER" > "/tmp/sentinel-faucet-$RUN.b64"
 stellar tx sign "/tmp/sentinel-faucet-$RUN.b64" --sign-with-key "$OWNER_KEY" --network $NET 2>/dev/null | stellar tx send --network $NET 2>&1 | link "faucet: Blend testnet test tokens (1000 USDC, 0.5 wETH)"
-for K in "$GA_KEY" "$GB_KEY" "$GC_KEY"; do stellar tx new change-trust --source "$K" --line USDC:$ISSUER --network $NET >/dev/null 2>&1; done
+for K in "$B_KEY" "$GA_KEY" "$GB_KEY" "$GC_KEY"; do stellar tx new change-trust --source "$K" --line USDC:$ISSUER --network $NET >/dev/null 2>&1; done
 for G in "$GA" "$GB" "$GC"; do call $USDC "$OWNER_KEY" transfer --from "$OWNER" --to "$G" --amount $((150*S7)) >/dev/null; done
 
 say "4/10  Deploy a test price feed (SIMULATED: stands in for a market price move) and Sentinel"
