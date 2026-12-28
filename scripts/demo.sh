@@ -61,9 +61,20 @@ if [ "$ROOM" != "-1" ] && [ "$ROOM" -lt 1410 ]; then
   echo "The shared Blend testnet pool has only $ROOM USDC of borrowing room left (this demo borrows 1400). Try again later; a saved run is in evidence/reference-run.txt."; exit 1
 fi
 
-say "3/10  Take one drop from Blend's public testnet faucet (1000 USDC, 0.5 wETH)"
-curl -s -m 30 "$FAUCET/getAssets?userId=$OWNER" > "/tmp/sentinel-faucet-$RUN.b64"
-stellar tx sign "/tmp/sentinel-faucet-$RUN.b64" --sign-with-key "$OWNER_KEY" --network $NET 2>/dev/null | stellar tx send --network $NET 2>&1 | link "faucet: Blend testnet test tokens (1000 USDC, 0.5 wETH)"
+if [ -n "${FUNDER_KEY:-}" ]; then
+  # Optional: pay the owner from an account that already holds test tokens (for when the faucet is down).
+  say "3/10  Fund the owner from the account named in FUNDER_KEY (instead of the faucet): 1000 USDC, 0.5 wETH"
+  for L in USDC wETH; do stellar tx new change-trust --source "$OWNER_KEY" --line $L:$ISSUER --network $NET >/dev/null 2>&1; done
+  stellar tx new payment --source-account "$FUNDER_KEY" --destination "$OWNER" --asset USDC:$ISSUER --amount $((1000*S7)) --network $NET 2>&1 | link "funding: 1000 USDC from FUNDER_KEY account (faucet skipped)"
+  stellar tx new payment --source-account "$FUNDER_KEY" --destination "$OWNER" --asset wETH:$ISSUER --amount $((S7/2)) --network $NET 2>&1 | link "funding: 0.5 wETH from FUNDER_KEY account (faucet skipped)"
+else
+  say "3/10  Take one drop from Blend's public testnet faucet (1000 USDC, 0.5 wETH)"
+  curl -s -m 30 "$FAUCET/getAssets?userId=$OWNER" > "/tmp/sentinel-faucet-$RUN.b64"
+  if [ "$(wc -c < "/tmp/sentinel-faucet-$RUN.b64")" -lt 200 ]; then
+    echo "Blend's testnet faucet is not answering ($(head -c 120 "/tmp/sentinel-faucet-$RUN.b64")). Try again later, or set FUNDER_KEY to a Stellar CLI identity that holds 1000 USDC and 0.5 wETH test tokens."; exit 1
+  fi
+  stellar tx sign "/tmp/sentinel-faucet-$RUN.b64" --sign-with-key "$OWNER_KEY" --network $NET 2>/dev/null | stellar tx send --network $NET 2>&1 | link "faucet: Blend testnet test tokens (1000 USDC, 0.5 wETH)"
+fi
 for K in "$B_KEY" "$GA_KEY" "$GB_KEY" "$GC_KEY"; do stellar tx new change-trust --source "$K" --line USDC:$ISSUER --network $NET >/dev/null 2>&1; done
 for G in "$GA" "$GB" "$GC"; do call $USDC "$OWNER_KEY" transfer --from "$OWNER" --to "$G" --amount $((150*S7)) >/dev/null; done
 call $USDC "$OWNER_KEY" transfer --from "$OWNER" --to "$B" --amount $((50*S7)) >/dev/null  # covers interest when the second borrower closes their debt
@@ -134,7 +145,11 @@ call $SENT "$OWNER_KEY" repay_advance --owner "$OWNER" --amount "$OWED" 2>&1 | l
 say "9/10  wETH falls to 2400 and the guardian goes silent: anyone flags, then slashes after the 60 s deadline"
 setprice 2400 "test feed price drop (wETH -> 2400)"
 call $SENT "$OWNER_KEY" flag --owner "$OWNER" 2>&1 | link "flag unhealthy position (anyone)"
-echo "   waiting 65s for the guardian's deadline..."; sleep 65
+# a flag only counts while the position keeps being seen unhealthy (at least every 3/4 of the deadline)
+for _ in 1 2 3; do
+  echo "   waiting 22s, then flagging again so the flag stays current..."; sleep 22
+  call $SENT "$OWNER_KEY" flag --owner "$OWNER" 2>&1 | link "keep the flag current: still unhealthy (anyone)"
+done
 call $SENT "$OWNER_KEY" slash --owner "$OWNER" 2>&1 | link "slash the silent guardian's bond after its deadline (anyone)"
 echo "   guardian stake left: $(python3 -c "print(int($(read_ $SENT stake_of --guardian "$WIN" | tr -d '"'))/1e7)") USDC"
 

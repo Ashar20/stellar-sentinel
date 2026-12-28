@@ -14,6 +14,7 @@ use soroban_sdk::{
 extern crate std;
 
 const S7: i128 = 10_000_000;
+const R12: i128 = 1_000_000_000_000;
 
 // ------------------------------------------------------------------ mocks
 
@@ -21,12 +22,16 @@ const S7: i128 = 10_000_000;
 enum PoolKey {
     Coll,
     Debt,
+    /// (b_rate, d_rate), 1e12 scaled. Both start at 1.0 and tests can move them to simulate interest.
+    Rates,
     CollBalance(Address),
     DebtBalance(Address),
 }
 
 /// Stand-in for the Blend pool with the same read and submit surface. It keeps one position per
-/// borrower address, like Blend does. Rates are 1.0 so one pool token equals one underlying unit.
+/// borrower address, like Blend does, in pool tokens (bTokens, dTokens) that convert to underlying
+/// at the pool's rates, so interest can be simulated with `set_rates`. A repay takes only what is
+/// owed and refunds the rest to `to`, as Blend does.
 #[contract]
 pub struct MockPool;
 
@@ -34,11 +39,20 @@ fn bal(env: &Env, k: &PoolKey) -> i128 {
     env.storage().instance().get(k).unwrap_or(0)
 }
 
+fn rates(env: &Env) -> (i128, i128) {
+    env.storage().instance().get(&PoolKey::Rates).unwrap_or((R12, R12))
+}
+
 #[contractimpl]
 impl MockPool {
     pub fn init(env: Env, coll: Address, debt: Address) {
         env.storage().instance().set(&PoolKey::Coll, &coll);
         env.storage().instance().set(&PoolKey::Debt, &debt);
+    }
+
+    /// Move the exchange rates (1e12 scaled), as interest accrual would.
+    pub fn set_rates(env: Env, b_rate: i128, d_rate: i128) {
+        env.storage().instance().set(&PoolKey::Rates, &(b_rate, d_rate));
     }
 
     /// A liquidation fill: the pool takes collateral and clears debt without the borrower acting.
@@ -76,10 +90,10 @@ impl MockPool {
                 util: 0,
             },
             data: ReserveData {
-                b_rate: 1_000_000_000_000,
+                b_rate: rates(&env).0,
                 b_supply: 0,
                 backstop_credit: 0,
-                d_rate: 1_000_000_000_000,
+                d_rate: rates(&env).1,
                 d_supply: 0,
                 ir_mod: 0,
                 last_time: 0,
@@ -117,26 +131,43 @@ impl MockPool {
         let me = env.current_contract_address();
         let ck = PoolKey::CollBalance(from.clone());
         let dk = PoolKey::DebtBalance(from.clone());
+        let (b_rate, d_rate) = rates(&env);
         for r in requests.iter() {
+            let token = TokenClient::new(&env, &r.address);
             match r.request_type {
                 2 => {
-                    TokenClient::new(&env, &r.address).transfer(&spender, &me, &r.amount);
-                    env.storage().instance().set(&ck, &(bal(&env, &ck) + r.amount));
+                    token.transfer(&spender, &me, &r.amount);
+                    let b_tokens = r.amount * R12 / b_rate;
+                    env.storage().instance().set(&ck, &(bal(&env, &ck) + b_tokens));
                 }
                 3 => {
-                    if bal(&env, &ck) < r.amount {
+                    let b_tokens = (r.amount * R12 + b_rate - 1) / b_rate;
+                    if bal(&env, &ck) < b_tokens {
                         panic!("not enough collateral");
                     }
-                    TokenClient::new(&env, &r.address).transfer(&me, &to, &r.amount);
-                    env.storage().instance().set(&ck, &(bal(&env, &ck) - r.amount));
+                    token.transfer(&me, &to, &r.amount);
+                    env.storage().instance().set(&ck, &(bal(&env, &ck) - b_tokens));
                 }
                 4 => {
-                    TokenClient::new(&env, &r.address).transfer(&me, &to, &r.amount);
-                    env.storage().instance().set(&dk, &(bal(&env, &dk) + r.amount));
+                    token.transfer(&me, &to, &r.amount);
+                    let d_tokens = (r.amount * R12 + d_rate - 1) / d_rate;
+                    env.storage().instance().set(&dk, &(bal(&env, &dk) + d_tokens));
                 }
                 5 => {
-                    TokenClient::new(&env, &r.address).transfer(&spender, &me, &r.amount);
-                    env.storage().instance().set(&dk, &(bal(&env, &dk) - r.amount));
+                    // take the whole amount from the spender, burn only what is owed, refund the rest to `to`
+                    token.transfer(&spender, &me, &r.amount);
+                    let owed_tokens = bal(&env, &dk);
+                    let owed_underlying = (owed_tokens * d_rate + R12 - 1) / R12;
+                    let burn_underlying = r.amount.min(owed_underlying);
+                    let burn_tokens = if burn_underlying == owed_underlying {
+                        owed_tokens
+                    } else {
+                        burn_underlying * R12 / d_rate
+                    };
+                    env.storage().instance().set(&dk, &(owed_tokens - burn_tokens));
+                    if r.amount > burn_underlying {
+                        token.transfer(&me, &to, &(r.amount - burn_underlying));
+                    }
                 }
                 _ => panic!("unsupported request"),
             }
@@ -404,7 +435,7 @@ fn rescue_restores_target_health_and_pays_the_fee() {
 
     let before = fx.bal(&fx.guardian);
     let hf_after = fx.sentinel.rescue(&fx.owner);
-    assert!(hf_after >= 14_990_000 && hf_after <= 15_010_000, "hf {}", hf_after);
+    assert!((14_990_000..=15_010_000).contains(&hf_after), "hf {}", hf_after);
 
     let st = fx.sentinel.state(&fx.owner);
     let fee = fx.bal(&fx.guardian) - before;
@@ -456,6 +487,10 @@ fn slash_needs_a_flag_and_the_deadline_and_ends_the_policy() {
     fx.sentinel.flag(&fx.owner);
     assert_eq!(fx.sentinel.try_slash(&fx.owner), Err(Ok(Error::GraceNotOver)));
 
+    // someone keeps seeing it unhealthy during the deadline (a flag at least every 45 s)
+    fx.at(40);
+    fx.set_collateral_price(3_000);
+    fx.sentinel.flag(&fx.owner);
     fx.at(61);
     fx.set_collateral_price(3_000); // keep the price fresh for the health check
     let owner_before = fx.bal(&fx.owner);
@@ -810,7 +845,7 @@ fn the_guardian_advances_what_the_buffer_cannot_cover() {
     fx.set_collateral_price(3_000); // needs about 192.5 repaid
     let g0 = fx.bal(&fx.guardian);
     let hf_after = fx.sentinel.rescue(&fx.owner);
-    assert!(hf_after >= 14_990_000 && hf_after <= 15_010_000, "hf {}", hf_after);
+    assert!((14_990_000..=15_010_000).contains(&hf_after), "hf {}", hf_after);
 
     let st = fx.sentinel.state(&fx.owner);
     // buffer part: 100 / 1.01; the rest came from the guardian
@@ -882,11 +917,16 @@ fn a_flagged_policy_cannot_be_ended_to_dodge_a_slash() {
     fx.open_position();
     fx.arm_guardian(300 * S7);
     fx.set_collateral_price(3_000);
+    // flagged inside the term and kept in view, so the deadline still binds after the term ends
+    fx.at(3_560);
+    fx.set_collateral_price(3_000);
     fx.sentinel.flag(&fx.owner);
     fx.at(3_601);
     fx.set_collateral_price(3_000);
+    fx.sentinel.flag(&fx.owner);
     assert_eq!(fx.sentinel.try_end_policy(&fx.owner), Err(Ok(Error::PolicyNotEnded)));
-    // flagged inside the term, so the deadline still binds after it
+    fx.at(3_625);
+    fx.set_collateral_price(3_000);
     fx.sentinel.slash(&fx.owner);
 }
 
@@ -911,10 +951,12 @@ fn a_guardian_with_nothing_left_to_spend_cannot_be_slashed() {
     fx.sentinel.rescue(&fx.owner); // drains the buffer
     assert!(fx.sentinel.state(&fx.owner).buffer < S7);
     fx.set_collateral_price(1_500);
+    // the guardian cannot act, so no clock runs: flagging does not start one
     fx.sentinel.flag(&fx.owner);
+    assert_eq!(fx.sentinel.state(&fx.owner).flagged_at, 0);
     fx.at(61);
     fx.set_collateral_price(1_500);
-    assert_eq!(fx.sentinel.try_slash(&fx.owner), Err(Ok(Error::NothingToRepay)));
+    assert_eq!(fx.sentinel.try_slash(&fx.owner), Err(Ok(Error::NotFlagged)));
 }
 
 #[test]
@@ -1115,4 +1157,106 @@ fn only_sentinel_can_drive_a_vault() {
     assert!(c.try_send(&token, &to, &1).is_err());
     assert!(c.try_submit(&to, &None, &Vec::new(&env)).is_err());
     assert_eq!(c.hub(), hub);
+}
+
+
+// ------------------------------------------------ slash freshness and the buffer lock
+
+#[test]
+fn a_position_that_recovered_and_dipped_again_gets_a_fresh_deadline() {
+    let fx = Fx::new();
+    fx.open_position();
+    fx.arm_guardian(300 * S7);
+    fx.set_collateral_price(3_000);
+    fx.sentinel.flag(&fx.owner); // a dip, flagged at t=0
+    fx.at(10);
+    fx.set_collateral_price(4_000); // it recovers; nobody calls flag, so the mark stays
+    fx.at(55);
+    fx.set_collateral_price(3_000); // and dips again
+    fx.at(61);
+    fx.set_collateral_price(3_000);
+    // the old flag is not evidence about this dip: nobody saw it unhealthy in the last 45 s
+    assert_eq!(fx.sentinel.try_slash(&fx.owner), Err(Ok(Error::NotFlagged)));
+    // flagging now starts a new incident with the full deadline
+    fx.sentinel.flag(&fx.owner);
+    assert_eq!(fx.sentinel.try_slash(&fx.owner), Err(Ok(Error::GraceNotOver)));
+    // and the guardian can still rescue in that time
+    fx.sentinel.rescue(&fx.owner);
+}
+
+#[test]
+fn the_buffer_is_locked_while_a_flag_is_running() {
+    let fx = Fx::new();
+    fx.open_position();
+    fx.arm_guardian(300 * S7);
+    fx.set_collateral_price(3_000);
+    fx.sentinel.flag(&fx.owner);
+    assert_eq!(fx.sentinel.try_withdraw_buffer(&fx.owner, &(10 * S7)), Err(Ok(Error::Flagged)));
+    // once the position recovers and the flag is cleared, the owner can take it back
+    fx.set_collateral_price(4_000);
+    fx.sentinel.flag(&fx.owner);
+    fx.sentinel.withdraw_buffer(&fx.owner, &(10 * S7));
+}
+
+#[test]
+fn the_debt_asset_must_be_a_pool_reserve() {
+    let fx = Fx::build(false);
+    let mut s = fx.default_settings();
+    s.debt_asset = Address::generate(&fx.env);
+    assert_eq!(fx.sentinel.try_open(&fx.owner, &s), Err(Ok(Error::BadSettings)));
+}
+
+// ------------------------------------------------ interest, and authorisation without mocks
+
+#[test]
+fn interest_grows_the_debt_and_a_full_repay_clears_it() {
+    let fx = Fx::new();
+    fx.open_position(); // 1000 borrowed
+    let h0 = fx.sentinel.health(&fx.owner);
+    pool_client(&fx).set_rates(&R12, &(R12 * 11 / 10)); // debt grows 10%
+    let h1 = fx.sentinel.health(&fx.owner);
+    assert!(h1 < h0 * 92 / 100, "health {} -> {}", h0, h1);
+    let before = fx.bal(&fx.owner);
+    fx.sentinel.repay(&fx.owner, &(1_300 * S7)); // more than the 1100 now owed
+    let v = fx.sentinel.vault(&fx.owner).unwrap();
+    assert_eq!(pool_client(&fx).get_positions(&v).liabilities.len(), 0, "debt is gone");
+    assert_eq!(before - fx.bal(&fx.owner), 1_100 * S7, "only what was owed is taken, the rest comes back");
+    assert_eq!(fx.bal(&v), 0);
+}
+
+#[test]
+fn a_rescue_repays_the_debt_as_grown_by_interest() {
+    let fx = Fx::new();
+    fx.open_position();
+    pool_client(&fx).set_rates(&R12, &(R12 * 105 / 100));
+    fx.arm_with(300 * S7, 0);
+    fx.set_collateral_price(3_000);
+    fx.sentinel.rescue(&fx.owner);
+    assert!(fx.sentinel.health(&fx.owner) >= 14_990_000);
+}
+
+#[test]
+fn the_vault_authorises_the_pools_pull_without_mocked_auth() {
+    use soroban_sdk::{testutils::{MockAuth, MockAuthInvoke}, IntoVal};
+    let fx = Fx::new();
+    let vault = fx.sentinel.vault(&fx.owner).unwrap();
+    let amount = S7 / 10;
+    // Only the owner's own signature on this call is granted. The pool's pull of the collateral out of
+    // the vault has no owner signature behind it: it works only if the vault authorised it itself.
+    fx.env.mock_auths(&[MockAuth {
+        address: &fx.owner,
+        invoke: &MockAuthInvoke {
+            contract: &fx.sentinel.address,
+            fn_name: "deposit_collateral",
+            args: (fx.owner.clone(), fx.coll.clone(), amount).into_val(&fx.env),
+            sub_invokes: &[MockAuthInvoke {
+                contract: &fx.coll,
+                fn_name: "transfer",
+                args: (fx.owner.clone(), vault.clone(), amount).into_val(&fx.env),
+                sub_invokes: &[],
+            }],
+        },
+    }]);
+    fx.sentinel.deposit_collateral(&fx.owner, &fx.coll, &amount);
+    assert_eq!(pool_client(&fx).get_positions(&vault).collateral.get(0), Some(amount));
 }
