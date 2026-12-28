@@ -25,8 +25,8 @@
 </section>
 
 <div class="ticker" aria-hidden="true"><div class="track">
-  <span>Sentinel · Stellar testnet</span><span>Soroban SDK 30</span><span>Blend v2</span><span>26 contract tests</span><span>Open source · MIT</span><span>One command demo</span><span>Rescue, cap, fee, stake, slash</span>
-  <span>Sentinel · Stellar testnet</span><span>Soroban SDK 30</span><span>Blend v2</span><span>26 contract tests</span><span>Open source · MIT</span><span>One command demo</span><span>Rescue, cap, fee, stake, slash</span>
+  <span>Sentinel · Stellar testnet</span><span>Soroban SDK 30</span><span>Blend v2</span><span>38 contract tests</span><span>Open source · MIT</span><span>One command demo</span><span>Rescue, cap, fee, stake, slash</span>
+  <span>Sentinel · Stellar testnet</span><span>Soroban SDK 30</span><span>Blend v2</span><span>38 contract tests</span><span>Open source · MIT</span><span>One command demo</span><span>Rescue, cap, fee, stake, slash</span>
 </div></div>
 
 <div class="stack"><span class="lbl">Built on</span><span class="t">Stellar testnet</span><span class="t">Soroban SDK 30</span><span class="t">Blend v2 pool</span><span class="t">SEP-40 price feeds</span><span class="t">Stellar CLI 30</span></div>
@@ -42,7 +42,7 @@
   <ul class="cells c3">
     <li class="cell"><canvas data-icon="bounded" data-tone="mint"></canvas><div class="top"><h3>Bounded</h3><span>01</span></div><p>A rescue fires only below your trigger, only up to your target, never above your cap in 24 hours. It spends your buffer first, then a capped advance from the guardian&rsquo;s own money.</p></li>
     <li class="cell"><canvas data-icon="staked" data-tone="sky"></canvas><div class="top"><h3>Bonded</h3><span>02</span></div><p>You buy cover from a guardian&rsquo;s signed quote. Part of its stake is locked as a bond for your policy. If it misses its rescue deadline, anyone can slash the bond to you.</p></li>
-    <li class="cell"><canvas data-icon="checkable" data-tone="lilac"></canvas><div class="top"><h3>Checkable</h3><span>03</span></div><p>Health is computed on-chain from Blend&rsquo;s own reserve data. Every quote, payment and decision is a contract event, summed on the <a href="dashboard.html">guardian ledger</a>.</p></li>
+    <li class="cell"><canvas data-icon="checkable" data-tone="lilac"></canvas><div class="top"><h3>Checkable</h3><span>03</span></div><p>Health is computed on-chain from Blend&rsquo;s own reserve data, against a price feed we simulate in the demo. Every quote, payment and decision is a contract event, summed on the <a href="dashboard.html">guardian ledger</a>.</p></li>
   </ul>
 </div></section>
 
@@ -85,7 +85,7 @@
     <div class="stat"><dd id="n-after">1.5000</dd><dt>health after the guardian rescue</dt></div>
     <div class="stat"><dd id="n-repaid">192.50</dd><dt>USDC repaid (buffer plus advance)</dt></div>
     <div class="stat"><dd id="n-slash">10</dd><dt>USDC slashed from an idle guardian</dt></div>
-    <div class="stat"><dd>35</dd><dt>contract tests</dt></div>
+    <div class="stat"><dd>38</dd><dt>contract tests</dt></div>
   </dl>
   <div class="row">
     <a class="btn primary" id="l-rescue" href="try.html#evidence">Rescue transaction</a>
@@ -113,7 +113,7 @@
   <details><summary>Can a guardian take my money?</summary><p>A guardian can only call <code>rescue</code>, which repays your debt to Blend from the buffer you funded, only below your trigger, within your cap. The repaid amount goes to the pool, plus a fee of at most 10% you set.</p></details>
   <details><summary>Where does the price come from?</summary><p>From the feed you configure, which the guardian&rsquo;s quote is signed against. In this testnet build the price drop comes from a feed we control. Pointing it at a live oracle is a settings change that we have not run.</p></details>
   <details><summary>Can several people share one Sentinel?</summary><p>No. One contract serves one borrower, because sharing one pool position would let one person borrow against another&rsquo;s collateral.</p></details>
-  <details><summary>Is it audited? Is it on mainnet?</summary><p>No and no. It is a hackathon build on testnet with 35 contract tests, 11 agent tests and a reproducible demo. Treat it as a prototype.</p></details>
+  <details><summary>Is it audited? Is it on mainnet?</summary><p>No and no. It is a hackathon build on testnet with 38 contract tests, 11 agent tests and a reproducible demo. Treat it as a prototype.</p></details>
 </div></section>
 
 <section id="cta"><div class="wrap">

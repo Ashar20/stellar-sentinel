@@ -2,18 +2,18 @@
 
 **A guardian market that protects your Blend loan from liquidation. Buy cover from a signed quote, with the guardian's money on the line.**
 
-- Contract (testnet): [`CAXYBTT3MYOCHGFJTFBPO76VVYK6L36HVXPLQU4SOGDVMW4GLAFRLBQC`](https://stellar.expert/explorer/testnet/contract/CAXYBTT3MYOCHGFJTFBPO76VVYK6L36HVXPLQU4SOGDVMW4GLAFRLBQC)
+- Contract (testnet): [`CDD3ZFNQT6B4ZCXH6TFCR63XII3JESKQND3SP3BUVODN4IPYFJSDLZ3I`](https://stellar.expert/explorer/testnet/contract/CDD3ZFNQT6B4ZCXH6TFCR63XII3JESKQND3SP3BUVODN4IPYFJSDLZ3I)
 - Lending pool it protects: Blend testnet pool [`CCEBVDYM…HGF`](https://stellar.expert/explorer/testnet/contract/CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF)
 - Live site: [stellar-sentinel-sooty.vercel.app](https://stellar-sentinel-sooty.vercel.app) · [guardian ledger](https://stellar-sentinel-sooty.vercel.app/dashboard.html) · [pitch deck](https://stellar-sentinel-sooty.vercel.app/pitch/)
-- Run it: `./scripts/demo.sh` (one command, about 8 minutes, no wallet needed)
-- Every transaction from a reference run: [`evidence.json`](https://github.com/Ashar20/stellar-sentinel/blob/82fed2149ce14a067b9f0ecdd3fbdd7c9c480a6f/evidence.json)
+- Run it: `./scripts/demo.sh` (one command, about 8 minutes, no wallet or secrets needed: it creates throwaway testnet accounts)
+- The key transactions from a reference run (20 of the run's transactions, with the `Decision`, `Rescued` and `Slashed` events in [`web/events.json`](web/events.json)): [`evidence.json`](https://github.com/Ashar20/stellar-sentinel/blob/82fed2149ce14a067b9f0ecdd3fbdd7c9c480a6f/evidence.json)
 
 ## The problem
 
 Borrowers on Blend get liquidated when their collateral falls, usually while nobody is watching.
 Blend's liquidation bots work for the pool and for whoever profits from liquidating. A borrower can
 repay by hand, but only if they are awake. Sentinel turns the response into a product the borrower
-buys: guardians compete on price, and each one puts money behind showing up.
+buys: guardians can compete on price, and each one puts money behind showing up.
 
 ## How it works
 
@@ -48,7 +48,7 @@ a template filled from the same numbers. No language model is involved in any de
 | Piece | Status |
 |---|---|
 | Blend position (collateral, borrow, repay) | Real, on the live Blend testnet pool, held by the Sentinel contract |
-| Health factor | Real, computed on-chain from Blend's reserve data |
+| Health factor | Real, computed on-chain from Blend's reserve data, against the simulated price feed below |
 | Quotes, premium, bond, advance, rescue, flag, slash | Real transactions, enforced by the contract. Quote signatures are checked on-chain |
 | Decisions | Real: the guardian agent's `Decision` events, written by the guardian's own transaction |
 | Test tokens | Blend's public testnet faucet, one drop per demo run |
@@ -79,7 +79,7 @@ an explorer link for every step and saves the contract's events to `evidence/las
 Each run deploys a fresh contract. If Blend's faucet is down, the same run is saved in
 [`evidence/reference-run.txt`](evidence/reference-run.txt) and [`evidence.json`](evidence.json).
 
-Tests: `cargo test` (35 contract tests, mock pool and feed) and
+Tests: `cargo test` (38 contract tests, mock pool and feed) and
 `python3 -m unittest discover -s agent/tests` (11 agent tests, including the RFC 8032 signing vectors).
 The Rust and Python sides share test vectors for the quote's address encoding.
 
@@ -88,7 +88,7 @@ The Rust and Python sides share test vectors for the quote's address encoding.
 | Step | Result |
 |---|---|
 | Borrowed 1,000 USDC against 0.5 wETH | health 1.6150 |
-| Quotes | aurora 2.30 USDC (bond 20, advance up to 80), basalt 3.30 (bond 30, advance up to 120), cinder declined (trigger under its minimum). Cheapest bought |
+| Quotes | aurora 2.30 USDC (bond 20, advance up to 80), basalt 3.31 (bond 30, advance up to 120), cinder declined (trigger under its minimum). Cheapest bought |
 | Test price: wETH 4,000 → 3,000 | health 1.2113 |
 | Policy engine: act. Rescue repaid 192.49 USDC: 118.81 from the buffer, 73.68 advanced by the guardian, fee 1.19 | health 1.5000 |
 | Owner repays the advance | 73.68 USDC back to the guardian |
@@ -122,7 +122,7 @@ Agent: [`agent/`](https://github.com/Ashar20/stellar-sentinel/tree/82fed2149ce14
 
 - One borrower per contract. Sharing one pool position between owners would let one borrow against another's collateral, so the contract refuses any other owner.
 - The price source is whatever feed the owner configures; a quote is signed against those settings. Slash size is a fraction of the bond, not of the loan.
-- A guardian's advance is an unsecured loan to the owner until repaid; the guardian's policy engine prices that risk, and the contract caps it at the quoted limit.
+- A guardian's advance is an unsecured loan to the owner until repaid. While it is owed the contract refuses the owner's `borrow`, `withdraw_collateral` and `withdraw_buffer`, but it cannot force repayment; the guardian's policy engine prices that risk, and the contract caps it at the quoted limit.
 - Testnet only, not audited.
 
 ## Built with
