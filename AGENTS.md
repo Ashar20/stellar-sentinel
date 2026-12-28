@@ -8,7 +8,7 @@ Sentinel is a Soroban contract that protects a Blend loan on Stellar testnet. To
 ./scripts/demo.sh
 ```
 
-Needs Stellar CLI 30+, Rust with the `wasm32v1-none` target, `curl` and `python3`. It builds the contract, creates four throwaway testnet accounts (an owner and three guardians), takes one drop from Blend's public testnet faucet, opens a position, collects three signed quotes, buys the cheapest, runs a rescue with an advance and a slash, and prints an explorer link for every step (about 10 minutes). No secrets or environment variables are needed. Unit tests: `cargo test` (49 tests) and `python3 -m unittest discover -s agent/tests` (22 tests). The static site in `web/` opens as plain HTML (`cd web && python3 -m http.server`).
+Needs Stellar CLI 30+, Rust with the `wasm32v1-none` target, `curl` and `python3`. It builds the contract, creates five throwaway testnet accounts (two owners and three guardians), takes one drop from Blend's public testnet faucet, opens a position, collects three signed quotes, buys the cheapest, runs a rescue with an advance and a slash, and prints an explorer link for every step (about 10 minutes). No secrets or environment variables are needed. Unit tests: `cargo test` (49 tests) and `python3 -m unittest discover -s agent/tests` (22 tests). The static site in `web/` opens as plain HTML (`cd web && python3 -m http.server`).
 
 This is a Stellar smart-contract workspace (Soroban). Each contract is a workspace member under `contracts/<name>/`. The crate is `sentinel`.
 

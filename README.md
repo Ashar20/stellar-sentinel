@@ -8,6 +8,16 @@
 - Run it: `./scripts/demo.sh` (one command, about 10 minutes, no wallet or secrets needed: it creates throwaway testnet accounts)
 - The key transactions from a reference run (27 of the run's transactions, with the `Decision`, `Rescued` and `Slashed` events in [`web/events.json`](web/events.json)): [`evidence.json`](https://github.com/Ashar20/stellar-sentinel/blob/74f75f0adca670ef036435278cf623ce69315ee8/evidence.json)
 
+Sentinel started from ETHGlobal's "Staked Sentinel" idea (a staked guardian that protects a borrower). The market of signed quotes, the per-borrower vault factory, the policy engine and everything here were written for this hackathon, between Dec 14 and Dec 29, 2026; see "Not built" below for the parts of that idea we left out.
+
+## Contracts and proof on testnet
+
+- Sentinel (hub): `CDYMHCPKCP4ADF7355NSG3XOOR3BOPNJ6UULIEUUH4BYRGKQH3S5ZWZE`
+- First borrower's vault: `CBLKXZPDOKHTEMD5623V5O2RBOPJAX4HEECN5WDDOVDYOOVOH6NOJLBG` · second borrower's vault: `CBB5D434IHICN3M4KPFVYFXC3WPBGBNEYGAWJZKLHIW7NYTK44E46T2I` · vault code hash (not a transaction): `73e10ef0df968dc136f1351757ed941af3e36cd02af281c319b75daed0678994`
+- Test price feed (simulated, ours): `CCT3GDFQDY7H4DLNFQYNEKL46YKXIYTAULSNTICDWGXY77WII3PWDHED`
+- Guardian rescue (advance, fee, health 1.2113 to 1.5000): [`6ac88be2…35bb`](https://stellar.expert/explorer/testnet/tx/6ac88be2e964f710b370afe89407bab8a1188fa049b824ca0d4087cc526835bb)
+- Slash of the silent guardian (10 USDC to the owner): [`2a5e760a…3f84`](https://stellar.expert/explorer/testnet/tx/2a5e760a1b105e5ecb429d0c88b4c29995bf9d72b39da958046645e7549d3f84)
+
 ## The problem
 
 Borrowers on Blend get liquidated when their collateral falls, usually while nobody is watching.
@@ -50,7 +60,7 @@ a template filled from the same numbers. No language model is involved in any de
 
 | Piece | Status |
 |---|---|
-| Blend position (collateral, borrow, repay) | Real, on the live Blend testnet pool, held by the Sentinel contract |
+| Blend position (collateral, borrow, repay) | Real, on the live Blend testnet pool, held by each owner's own vault contract |
 | Health factor | Real, computed on-chain from Blend's reserve data, against the simulated price feed below |
 | Quotes, premium, bond, advance, rescue, flag, slash | Real transactions, enforced by the contract. Quote signatures are checked on-chain |
 | Decisions | Real: the guardian agent's `Decision` events, written by the guardian's own transaction |
@@ -74,7 +84,7 @@ git clone https://github.com/Ashar20/stellar-sentinel.git && cd stellar-sentinel
 ./scripts/demo.sh
 ```
 
-The script builds the contract, creates four throwaway testnet accounts (owner and three guardians),
+The script builds the contract, creates five throwaway testnet accounts (two owners and three guardians),
 takes one drop from Blend's faucet, opens a position, opens a second borrower on the same Sentinel (their own vault; 4000 XLM collateral, 400 USDC borrowed), starts three quote servers, buys the cheapest
 quote, drops the test price, lets the winning guardian's keeper rescue (with an advance), has the owner
 repay it, then drops the price again and slashes the now-silent guardian after its deadline, and finally closes the position so the shared pool is left as it was found. It prints
@@ -127,6 +137,7 @@ Agent: [`agent/`](https://github.com/Ashar20/stellar-sentinel/tree/74f75f0adca67
 ## Limits
 
 - Each borrower has their own vault, so Blend liquidates borrowers separately. The vault code that Sentinel deploys is uploaded once and its hash is passed to Sentinel at deployment (it is in `evidence.json`). One thing is still shared: the guardians' stakes. A guardian that is slashed has less to back its other policies, and the contract refuses to lock more bond than a guardian has staked.
+- Known gap in slashing: `slash` checks that a flag exists and the position is unhealthy now, but not that it stayed unhealthy since the flag. If someone flags during a dip that then recovers unobserved, a later dip can be slashed with no grace period. A guardian's keeper clears this by calling `flag` while healthy (it clears the mark), but the contract does not enforce it. The owner can also withdraw their buffer while flagged.
 - A Blend liquidation has not been run on testnet. The shared testnet pool uses its own price oracle, so the demo cannot push a position into one. The unit tests show the effect against a mock pool: one vault is liquidated, the other owner's position and health are unchanged and that owner can still be rescued. Creating a vault goes through the deployer only on testnet; the unit tests register the vault directly (a test-only step), so the deploy path is covered by the demo run, not by `cargo test`.
 - The price source is the feed fixed at deployment; a quote is signed against each owner's settings. Slash size is a fraction of the bond, not of the loan.
 - A guardian's advance is an unsecured loan to the owner until repaid. While it is owed the contract refuses the owner's `borrow`, `withdraw_collateral` and `withdraw_buffer`, but it cannot force repayment; the guardian's policy engine prices that risk, and the contract caps it at the quoted limit.

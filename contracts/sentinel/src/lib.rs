@@ -1,8 +1,8 @@
 #![no_std]
 //! Sentinel: a borrower-protection layer on top of a Blend lending pool.
 //!
-//! The Sentinel contract itself holds the Blend position, so the pool only ever sees
-//! the contract as the borrower. The owner sets the rules (trigger health, target
+//! Each owner's Blend position is held by their own vault contract (see `contracts/vault`),
+//! which Sentinel deploys, so Blend only ever sees the vault as the borrower. The owner sets the rules (trigger health, target
 //! health, a cap per 24 hours, a fee). Guardians compete in a market: each registers a
 //! quote key and signs quotes (premium, bond, advance limit, rescue deadline, term). The
 //! owner buys protection from one, paying the premium; the guardian's bond is locked for
@@ -159,7 +159,7 @@ pub struct Config {
     pub min_deadline_secs: u64,
     /// The one Blend pool and price feed every owner of this contract uses. They are fixed at
     /// deployment so one owner cannot point their rules at a feed that overstates their collateral
-    /// (all owners share one Blend position held by this contract).
+    /// (each owner's vault borrows against this pool and is priced by this feed).
     pub pool: Address,
     pub feed: Address,
     /// Code of the vault contract that Sentinel deploys, one per owner.
@@ -322,7 +322,7 @@ impl Sentinel {
     }
 
     /// Move `amount` of `asset` from the owner into the pool as collateral. The position
-    /// is held by this contract.
+    /// is held by the owner's vault.
     pub fn deposit_collateral(
         env: Env,
         owner: Address,
@@ -813,7 +813,6 @@ impl Sentinel {
 
     // ---------------------------------------------------------------- views
 
-    /// Health factor scaled by 1e7 (1.5 = 15_000_000), using the owner's price feed.
     #[cfg(test)]
     pub fn test_vault(env: Env, owner: Address, vault: Address) {
         env.storage().persistent().set(&Key::Vault(owner), &vault);
@@ -830,6 +829,7 @@ impl Sentinel {
         Ok(load_pos(&env, &s, &owner))
     }
 
+    /// Health factor scaled by 1e7 (1.5 = 15_000_000), using the feed fixed at deployment.
     pub fn health(env: Env, owner: Address) -> Result<i128, Error> {
         let s = require_settings(&env, &owner)?;
         health_of(&env, &s, &owner)

@@ -14,7 +14,7 @@
   <div>
     <p class="eyebrow"><b>§ 01</b> · Borrower protection on Blend · Stellar testnet</p>
     <h1>Wake up to a saved loan, not a liquidation.</h1>
-    <p class="lede">Sentinel holds your Blend position and lets a staked guardian repay your debt just before liquidation, only inside the rules you set.</p>
+    <p class="lede">Sentinel gives you your own Blend account and lets a staked guardian repay your debt just before liquidation, only inside the rules you set.</p>
     <div class="row">
       <a class="btn primary" href="try.html">Try the rescue math</a>
       <a class="btn" href="#proof">See the on-chain run</a>
@@ -50,7 +50,7 @@
   <p class="eyebrow"><b>§ 04</b> · How it works</p>
   <h2 class="section-title">Six steps, all on chain.</h2>
   <ol class="steps">
-    <li><div><b>Sentinel holds your position.</b> One contract serves many borrowers and gives each their own vault. You deposit and borrow through it, so the Blend pool sees your vault as the borrower.</div></li>
+    <li><div><b>Sentinel gives you your own Blend account.</b> One contract serves many borrowers and gives each their own vault. You deposit and borrow through it, so the Blend pool sees your vault as the borrower.</div></li>
     <li><div><b>You set the rules.</b> A trigger health factor, a target, a cap per 24 hours and a guardian fee.</div></li>
     <li><div><b>You fund a rescue buffer</b> and ask guardians for quotes. Each quote is signed with the guardian&rsquo;s registered key and priced from recent volatility. You buy the cheapest: the premium is paid up front and the guardian&rsquo;s bond is locked.</div></li>
     <li><div><b>A rescue only fires below your trigger.</b> The guardian&rsquo;s policy engine decides to act or refuse, logs the decision on chain, then repays just enough to reach the target: your buffer first, then its own advance, which you repay later.</div></li>
@@ -74,7 +74,7 @@
     </g>
   </svg>
   </div>
-  <p class="note">Blend&rsquo;s <code>submit</code> needs the borrower&rsquo;s signature, so the Sentinel contract itself is the borrower. That is what lets a guardian act for you without ever holding your keys.</p>
+  <p class="note">Blend&rsquo;s <code>submit</code> needs the borrower&rsquo;s signature, so Sentinel deploys a small vault contract for each borrower and that vault is the borrower. That is what lets a guardian act for you without ever holding your keys.</p>
 </div></section>
 
 <section id="proof"><div class="wrap">
