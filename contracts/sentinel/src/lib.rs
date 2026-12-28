@@ -1,4 +1,7 @@
 #![no_std]
+// The constructor takes each deployment setting as its own argument so `stellar contract deploy -- --flag`
+// stays flat and readable; the generated client mirrors it.
+#![allow(clippy::too_many_arguments)]
 //! Sentinel: a borrower-protection layer on top of a Blend lending pool.
 //!
 //! Each owner's Blend position is held by their own vault contract (see `contracts/vault`),
@@ -131,7 +134,7 @@ impl Sentinel {
         }
         let vault = vault_of(&env, &owner);
         TokenClient::new(&env, &asset).transfer(&owner, &vault, &amount);
-        via_vault(&env, &owner, &vault, Some(((&asset).clone(), amount)), vec![
+        via_vault(&env, &owner, &vault, Some((asset.clone(), amount)), vec![
                 &env,
                 Request {
                     address: asset,
@@ -179,7 +182,7 @@ impl Sentinel {
         }
         TokenClient::new(&env, &s.debt_asset).transfer(
             &owner,
-            &env.current_contract_address(),
+            env.current_contract_address(),
             &amount,
         );
         let mut st = load_state(&env, &owner);
@@ -355,7 +358,7 @@ impl Sentinel {
             VaultClient::new(&env, &vault).send(&s.debt_asset, &owner, &(amount - pay));
         }
         let amount = pay;
-        via_vault(&env, &owner, &owner, Some(((&s.debt_asset).clone(), amount)), vec![
+        via_vault(&env, &owner, &owner, Some((s.debt_asset.clone(), amount)), vec![
                 &env,
                 Request {
                     address: s.debt_asset.clone(),
@@ -409,7 +412,7 @@ impl Sentinel {
         let cfg = config(&env);
         TokenClient::new(&env, &cfg.stake_token).transfer(
             &guardian,
-            &env.current_contract_address(),
+            env.current_contract_address(),
             &amount,
         );
         set_stake(&env, &guardian, stake_of(&env, &guardian) + amount);
@@ -473,7 +476,7 @@ impl Sentinel {
         // the repayment is paid out of this contract's funds (buffer plus advance) into the owner's vault
         let vault = vault_of(&env, &owner);
         token.transfer(&me, &vault, &total);
-        via_vault(&env, &owner, &vault, Some(((&s.debt_asset).clone(), total)), vec![
+        via_vault(&env, &owner, &vault, Some((s.debt_asset.clone(), total)), vec![
                 &env,
                 Request {
                     address: s.debt_asset.clone(),

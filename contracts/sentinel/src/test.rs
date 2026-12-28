@@ -404,7 +404,7 @@ fn rescue_restores_target_health_and_pays_the_fee() {
 
     let before = fx.bal(&fx.guardian);
     let hf_after = fx.sentinel.rescue(&fx.owner);
-    assert!(hf_after >= 14_990_000 && hf_after <= 15_010_000, "hf {}", hf_after);
+    assert!((14_990_000..=15_010_000).contains(&hf_after), "hf {}", hf_after);
 
     let st = fx.sentinel.state(&fx.owner);
     let fee = fx.bal(&fx.guardian) - before;
@@ -814,7 +814,7 @@ fn the_guardian_advances_what_the_buffer_cannot_cover() {
     fx.set_collateral_price(3_000); // needs about 192.5 repaid
     let g0 = fx.bal(&fx.guardian);
     let hf_after = fx.sentinel.rescue(&fx.owner);
-    assert!(hf_after >= 14_990_000 && hf_after <= 15_010_000, "hf {}", hf_after);
+    assert!((14_990_000..=15_010_000).contains(&hf_after), "hf {}", hf_after);
 
     let st = fx.sentinel.state(&fx.owner);
     // buffer part: 100 / 1.01; the rest came from the guardian
