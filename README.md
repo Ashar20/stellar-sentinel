@@ -4,7 +4,7 @@
 
 - Contract (testnet): [`CAZIFQCZZ3C5AFM45KVEU2VD3ULSRUX677V2NRJPH643EQM2W7IJIVUH`](https://stellar.expert/explorer/testnet/contract/CAZIFQCZZ3C5AFM45KVEU2VD3ULSRUX677V2NRJPH643EQM2W7IJIVUH)
 - Lending pool it protects: Blend testnet pool [`CCEBVDYM…HGF`](https://stellar.expert/explorer/testnet/contract/CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF)
-- Live site: [stellar-sentinel.vercel.app](https://stellar-sentinel.vercel.app) (interactive rescue model and every transaction)
+- Live site: [stellar-sentinel-sooty.vercel.app](https://stellar-sentinel-sooty.vercel.app) (interactive rescue model and every transaction)
 - Run it: `./scripts/demo.sh` (one command, about 3 minutes, no wallet needed)
 - Every transaction from a reference run: [`evidence.json`](https://github.com/Ashar20/stellar-sentinel/blob/7f954a39a010f0b0d499b7e48df733702eb3eb10/evidence.json)
 
