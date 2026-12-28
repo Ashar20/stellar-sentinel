@@ -20,7 +20,9 @@ use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     contract, contracterror, contractevent, contractimpl, contracttype,
     token::TokenClient,
-    vec, Address, Env, IntoVal, Symbol,
+    vec,
+    xdr::ToXdr,
+    Address, BytesN, Env, IntoVal, Symbol,
 };
 
 const SCALAR_7: i128 = 10_000_000;
@@ -52,6 +54,9 @@ pub enum Error {
     StillAssigned = 16,
     NotAccepted = 17,
     BufferTooSmall = 18,
+    NotOwner = 19,
+    SlashCooldown = 20,
+    NotYourGuardian = 21,
 }
 
 /// Rules the owner sets for their position.
@@ -80,14 +85,18 @@ pub struct Settings {
 pub struct State {
     pub guardian: Option<Address>,
     pub buffer: i128,
-    pub day: u64,
+    /// Start of the current 24 h spending window (0 = none yet).
+    pub window_start: u64,
     pub spent: i128,
     pub flagged_at: u64,
+    pub last_slash: u64,
 }
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Config {
+    /// The one borrower this contract serves. Deploy one Sentinel per borrower.
+    pub owner: Address,
     pub stake_token: Address,
     pub min_stake: i128,
     pub slash_bps: u32,
@@ -132,6 +141,7 @@ pub struct Sentinel;
 impl Sentinel {
     pub fn __constructor(
         env: Env,
+        owner: Address,
         stake_token: Address,
         min_stake: i128,
         slash_bps: u32,
@@ -140,6 +150,7 @@ impl Sentinel {
         env.storage().instance().set(
             &Key::Config,
             &Config {
+                owner,
                 stake_token,
                 min_stake,
                 slash_bps,
@@ -153,6 +164,9 @@ impl Sentinel {
     /// Register a position with its rules. Call once per owner.
     pub fn open(env: Env, owner: Address, settings: Settings) -> Result<(), Error> {
         owner.require_auth();
+        if owner != config(&env).owner {
+            return Err(Error::NotOwner);
+        }
         if load_settings(&env, &owner).is_some() {
             return Err(Error::AlreadyOpen);
         }
@@ -160,6 +174,8 @@ impl Sentinel {
             || settings.target_hf <= settings.trigger_hf
             || settings.daily_cap <= 0
             || settings.fee_bps > 1_000
+            || settings.max_price_age == 0
+            || settings.max_price_age > DAY
         {
             return Err(Error::BadSettings);
         }
@@ -170,9 +186,10 @@ impl Sentinel {
             &State {
                 guardian: None,
                 buffer: 0,
-                day: 0,
+                window_start: 0,
                 spent: 0,
                 flagged_at: 0,
+                last_slash: 0,
             },
         );
         Ok(())
@@ -259,15 +276,15 @@ impl Sentinel {
     /// Choose the guardian. It must have staked the minimum and have accepted this owner.
     pub fn set_guardian(env: Env, owner: Address, guardian: Address) -> Result<(), Error> {
         owner.require_auth();
-        require_settings(&env, &owner)?;
+        let settings = require_settings(&env, &owner)?;
         if stake_of(&env, &guardian) < config(&env).min_stake {
             return Err(Error::GuardianNotStaked);
         }
-        if !env
+        let accepted: Option<BytesN<32>> = env
             .storage()
             .persistent()
-            .has(&Key::Accepted(owner.clone(), guardian.clone()))
-        {
+            .get(&Key::Accepted(owner.clone(), guardian.clone()));
+        if accepted != Some(hash_settings(&env, &settings)) {
             return Err(Error::NotAccepted);
         }
         let mut st = load_state(&env, &owner);
@@ -279,6 +296,24 @@ impl Sentinel {
         }
         bump_assigned(&env, &guardian, 1);
         st.guardian = Some(guardian);
+        save_state(&env, &owner, &st);
+        Ok(())
+    }
+
+    /// Guardian steps down from one owner. Refused while the position is flagged, so
+    /// a guardian cannot leave to dodge a slash.
+    pub fn resign(env: Env, guardian: Address, owner: Address) -> Result<(), Error> {
+        guardian.require_auth();
+        require_settings(&env, &owner)?;
+        let mut st = load_state(&env, &owner);
+        if st.guardian != Some(guardian.clone()) {
+            return Err(Error::NotYourGuardian);
+        }
+        if st.flagged_at != 0 {
+            return Err(Error::Flagged);
+        }
+        st.guardian = None;
+        bump_assigned(&env, &guardian, -1);
         save_state(&env, &owner, &st);
         Ok(())
     }
@@ -328,6 +363,10 @@ impl Sentinel {
             return Err(Error::BadAmount);
         }
         let me = env.current_contract_address();
+        let amount = amount.min(owed_debt(&env, &s));
+        if amount <= 0 {
+            return Err(Error::NothingToRepay);
+        }
         TokenClient::new(&env, &s.debt_asset).transfer(&owner, &me, &amount);
         authorize_transfer(&env, &s.debt_asset, &s.pool, amount);
         PoolClient::new(&env, &s.pool).submit(
@@ -396,13 +435,22 @@ impl Sentinel {
         Ok(())
     }
 
-    /// Agree to watch one owner's position, under the rules that owner set.
+    /// Agree to watch one owner's position under exactly the rules that owner set
+    /// (pass the hash from `settings_hash`, so the pool, feed, caps and fee were reviewed).
     /// Without this an owner could assign (and then slash) a guardian that never agreed.
-    pub fn accept(env: Env, guardian: Address, owner: Address) -> Result<(), Error> {
+    pub fn accept(
+        env: Env,
+        guardian: Address,
+        owner: Address,
+        settings_hash: BytesN<32>,
+    ) -> Result<(), Error> {
         guardian.require_auth();
-        require_settings(&env, &owner)?;
+        let s = require_settings(&env, &owner)?;
+        if settings_hash != hash_settings(&env, &s) {
+            return Err(Error::NotAccepted);
+        }
         let key = Key::Accepted(owner, guardian);
-        env.storage().persistent().set(&key, &true);
+        env.storage().persistent().set(&key, &settings_hash);
         env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
         Ok(())
     }
@@ -444,10 +492,10 @@ impl Sentinel {
             return Err(Error::PositionHealthy);
         }
 
-        // daily cap window
-        let today = env.ledger().timestamp() / DAY;
-        if st.day != today {
-            st.day = today;
+        // rolling 24 h spending window, opened by the first rescue
+        let now = env.ledger().timestamp();
+        if st.window_start == 0 || now >= st.window_start + DAY {
+            st.window_start = now;
             st.spent = 0;
         }
         let cap_left = s.daily_cap - st.spent;
@@ -565,8 +613,13 @@ impl Sentinel {
         if health_of(&env, &s)? >= s.trigger_hf {
             return Err(Error::PositionHealthy);
         }
-        if st.buffer <= 0 {
+        // Only a guardian that could actually have rescued can be slashed.
+        if rescue_capacity(&env, &s, &st) <= 0 {
             return Err(Error::NothingToRepay);
+        }
+        let now = env.ledger().timestamp();
+        if st.last_slash != 0 && now < st.last_slash + DAY {
+            return Err(Error::SlashCooldown);
         }
         let stake = stake_of(&env, &guardian);
         let cut = stake * cfg.slash_bps as i128 / BPS;
@@ -580,6 +633,7 @@ impl Sentinel {
             &cut,
         );
         st.flagged_at = 0;
+        st.last_slash = now;
         save_state(&env, &owner, &st);
         Slashed {
             owner,
@@ -596,6 +650,12 @@ impl Sentinel {
     pub fn health(env: Env, owner: Address) -> Result<i128, Error> {
         let s = require_settings(&env, &owner)?;
         health_of(&env, &s)
+    }
+
+    /// Hash of the owner's settings. A guardian passes this to `accept`.
+    pub fn settings_hash(env: Env, owner: Address) -> Result<BytesN<32>, Error> {
+        let s = require_settings(&env, &owner)?;
+        Ok(hash_settings(&env, &s))
     }
 
     pub fn settings(env: Env, owner: Address) -> Option<Settings> {
@@ -641,6 +701,39 @@ fn effective_values(env: &Env, s: &Settings) -> Result<(i128, i128), Error> {
     Ok((c_eff, l_eff))
 }
 
+/// Most a guardian could repay right now: what is left of the daily cap, and what the
+/// buffer covers after the fee.
+fn rescue_capacity(env: &Env, s: &Settings, st: &State) -> i128 {
+    let now = env.ledger().timestamp();
+    let spent = if st.window_start == 0 || now >= st.window_start + DAY {
+        0
+    } else {
+        st.spent
+    };
+    let cap_left = s.daily_cap - spent;
+    let by_buffer = st.buffer * BPS / (BPS + s.fee_bps as i128);
+    if cap_left < by_buffer {
+        cap_left
+    } else {
+        by_buffer
+    }
+}
+
+/// Debt currently owed to the pool in the debt asset, in asset units.
+fn owed_debt(env: &Env, s: &Settings) -> i128 {
+    let pool = PoolClient::new(env, &s.pool);
+    let positions = pool.get_positions(&env.current_contract_address());
+    let list = pool.get_reserve_list();
+    let reserve = pool.get_reserve(&s.debt_asset);
+    let mut owed = 0i128;
+    for (idx, d_tokens) in positions.liabilities.iter() {
+        if list.get(idx) == Some(s.debt_asset.clone()) {
+            owed = d_tokens * reserve.data.d_rate / SCALAR_12;
+        }
+    }
+    owed
+}
+
 fn ratio(c_eff: i128, l_eff: i128) -> i128 {
     if l_eff == 0 {
         i128::MAX
@@ -683,11 +776,19 @@ fn authorize_transfer(env: &Env, token: &Address, to: &Address, amount: i128) {
     ]);
 }
 
+fn hash_settings(env: &Env, s: &Settings) -> BytesN<32> {
+    env.crypto().sha256(&s.clone().to_xdr(env)).to_bytes()
+}
+
 fn config(env: &Env) -> Config {
+    env.storage().instance().extend_ttl(TTL_THRESHOLD, TTL_BUMP);
     env.storage().instance().get(&Key::Config).unwrap()
 }
 
 fn require_settings(env: &Env, owner: &Address) -> Result<Settings, Error> {
+    if *owner != config(env).owner {
+        return Err(Error::NotOwner);
+    }
     load_settings(env, owner).ok_or(Error::NotOpen)
 }
 
@@ -711,9 +812,10 @@ fn load_state(env: &Env, owner: &Address) -> State {
     let st = env.storage().persistent().get(&key).unwrap_or(State {
         guardian: None,
         buffer: 0,
-        day: 0,
+        window_start: 0,
         spent: 0,
         flagged_at: 0,
+        last_slash: 0,
     });
     if env.storage().persistent().has(&key) {
         env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
@@ -728,17 +830,21 @@ fn save_state(env: &Env, owner: &Address, st: &State) {
 }
 
 fn stake_of(env: &Env, guardian: &Address) -> i128 {
-    env.storage()
-        .persistent()
-        .get(&Key::Stake(guardian.clone()))
-        .unwrap_or(0)
+    let key = Key::Stake(guardian.clone());
+    let v: Option<i128> = env.storage().persistent().get(&key);
+    if v.is_some() {
+        env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
+    }
+    v.unwrap_or(0)
 }
 
 fn assigned_count(env: &Env, guardian: &Address) -> u32 {
-    env.storage()
-        .persistent()
-        .get(&Key::Assigned(guardian.clone()))
-        .unwrap_or(0)
+    let key = Key::Assigned(guardian.clone());
+    let v: Option<u32> = env.storage().persistent().get(&key);
+    if v.is_some() {
+        env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
+    }
+    v.unwrap_or(0)
 }
 
 fn bump_assigned(env: &Env, guardian: &Address, delta: i32) {

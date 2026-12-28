@@ -172,6 +172,10 @@ struct Fx<'a> {
 
 impl<'a> Fx<'a> {
     fn new() -> Fx<'a> {
+        Self::build(true)
+    }
+
+    fn build(open: bool) -> Fx<'a> {
         let env = Env::default();
         env.mock_all_auths();
         env.ledger().set_timestamp(1_000_000);
@@ -187,16 +191,20 @@ impl<'a> Fx<'a> {
         f.set(&coll, &(4_000 * S7)); // collateral at 4000
         f.set(&debt, &S7); // debt at 1
 
-        let sentinel_id = env.register(Sentinel, (debt.clone(), 10 * S7, 2_000u32, 60u64));
+        let owner = Address::generate(&env);
+        let sentinel_id = env.register(
+            Sentinel,
+            (owner.clone(), debt.clone(), 10 * S7, 2_000u32, 60u64),
+        );
         let sentinel = SentinelClient::new(&env, &sentinel_id);
 
-        let owner = Address::generate(&env);
         let guardian = Address::generate(&env);
         StellarAssetClient::new(&env, &coll).mint(&owner, &(10 * S7));
         StellarAssetClient::new(&env, &debt).mint(&owner, &(5_000 * S7));
         StellarAssetClient::new(&env, &debt).mint(&guardian, &(100 * S7));
         StellarAssetClient::new(&env, &debt).mint(&pool, &(1_000_000 * S7));
 
+        if open {
         sentinel.open(
             &owner,
             &Settings {
@@ -210,6 +218,7 @@ impl<'a> Fx<'a> {
                 max_price_age: 3_600,
             },
         );
+        }
         Fx {
             env,
             sentinel,
@@ -230,8 +239,13 @@ impl<'a> Fx<'a> {
     fn arm_guardian(&self, buffer: i128) {
         self.sentinel.stake(&self.guardian, &(50 * S7));
         self.sentinel.fund_buffer(&self.owner, &buffer);
-        self.sentinel.accept(&self.guardian, &self.owner);
+        self.accept();
         self.sentinel.set_guardian(&self.owner, &self.guardian);
+    }
+
+    fn accept(&self) {
+        let h = self.sentinel.settings_hash(&self.owner);
+        self.sentinel.accept(&self.guardian, &self.owner, &h);
     }
 
     fn set_collateral_price(&self, usd: i128) {
@@ -393,11 +407,117 @@ fn a_rescue_clears_the_flag_so_slash_is_refused() {
 
 #[test]
 fn bad_settings_are_rejected() {
+    let fx = Fx::build(false);
+    let good = Settings {
+        pool: fx.feed.clone(),
+        feed: fx.feed.clone(),
+        debt_asset: fx.debt.clone(),
+        trigger_hf: 13_000_000,
+        target_hf: 15_000_000,
+        daily_cap: 500 * S7,
+        fee_bps: 100,
+        max_price_age: 3_600,
+    };
+    let mut s = good.clone();
+    s.target_hf = s.trigger_hf; // target must sit above trigger
+    assert_eq!(fx.sentinel.try_open(&fx.owner, &s), Err(Ok(Error::BadSettings)));
+    let mut s = good.clone();
+    s.max_price_age = 0;
+    assert_eq!(fx.sentinel.try_open(&fx.owner, &s), Err(Ok(Error::BadSettings)));
+    s.max_price_age = u64::MAX; // would overflow the staleness check
+    assert_eq!(fx.sentinel.try_open(&fx.owner, &s), Err(Ok(Error::BadSettings)));
+}
+
+#[test]
+fn a_second_owner_cannot_share_the_position() {
     let fx = Fx::new();
     let other = Address::generate(&fx.env);
-    let mut s = fx.sentinel.settings(&fx.owner).unwrap();
-    s.target_hf = s.trigger_hf; // target must sit above trigger
-    assert_eq!(fx.sentinel.try_open(&other, &s), Err(Ok(Error::BadSettings)));
+    let s = fx.sentinel.settings(&fx.owner).unwrap();
+    assert_eq!(fx.sentinel.try_open(&other, &s), Err(Ok(Error::NotOwner)));
+    assert_eq!(fx.sentinel.try_borrow(&other, &S7), Err(Ok(Error::NotOwner)));
+    assert_eq!(
+        fx.sentinel.try_withdraw_collateral(&other, &fx.coll, &S7),
+        Err(Ok(Error::NotOwner))
+    );
+}
+
+#[test]
+fn accepting_different_settings_does_not_count() {
+    let fx = Fx::new();
+    fx.sentinel.stake(&fx.guardian, &(50 * S7));
+    let wrong = soroban_sdk::BytesN::from_array(&fx.env, &[7u8; 32]);
+    assert_eq!(
+        fx.sentinel.try_accept(&fx.guardian, &fx.owner, &wrong),
+        Err(Ok(Error::NotAccepted))
+    );
+}
+
+#[test]
+fn a_guardian_cannot_be_slashed_when_it_had_nothing_left_to_spend() {
+    let fx = Fx::new();
+    fx.open_position();
+    fx.arm_guardian(300 * S7);
+    // two rescues drain the buffer: the guardian did its job as far as it could
+    fx.set_collateral_price(3_000);
+    fx.sentinel.rescue(&fx.owner);
+    fx.set_collateral_price(2_400);
+    fx.sentinel.rescue(&fx.owner);
+    let left = fx.sentinel.state(&fx.owner).buffer;
+    assert!(left < S7, "buffer should be spent, left {left}");
+    // the price keeps falling; the position is unhealthy and flagged, but there is nothing to repay with
+    fx.set_collateral_price(1_500);
+    fx.sentinel.flag(&fx.owner);
+    fx.env.ledger().set_timestamp(1_000_000 + 61);
+    fx.set_collateral_price(1_500);
+    assert_eq!(fx.sentinel.try_slash(&fx.owner), Err(Ok(Error::NothingToRepay)));
+}
+
+#[test]
+fn slash_has_a_cooldown() {
+    let fx = Fx::new();
+    fx.open_position();
+    fx.arm_guardian(300 * S7);
+    fx.set_collateral_price(3_000);
+    fx.sentinel.flag(&fx.owner);
+    fx.env.ledger().set_timestamp(1_000_000 + 61);
+    fx.set_collateral_price(3_000);
+    fx.sentinel.slash(&fx.owner);
+    // flag again straight away: a second slash within a day is refused
+    fx.sentinel.flag(&fx.owner);
+    fx.env.ledger().set_timestamp(1_000_000 + 130);
+    fx.set_collateral_price(3_000);
+    assert_eq!(fx.sentinel.try_slash(&fx.owner), Err(Ok(Error::SlashCooldown)));
+}
+
+#[test]
+fn a_guardian_can_resign_but_not_while_flagged() {
+    let fx = Fx::new();
+    fx.open_position();
+    fx.arm_guardian(300 * S7);
+    fx.set_collateral_price(3_000);
+    fx.sentinel.flag(&fx.owner);
+    assert_eq!(
+        fx.sentinel.try_resign(&fx.guardian, &fx.owner),
+        Err(Ok(Error::Flagged))
+    );
+    fx.set_collateral_price(4_000);
+    fx.sentinel.flag(&fx.owner); // clears the flag: the position recovered
+    fx.sentinel.resign(&fx.guardian, &fx.owner);
+    fx.sentinel.unstake(&fx.guardian, &(50 * S7)); // no owner relies on them any more
+}
+
+#[test]
+fn the_daily_cap_is_a_rolling_window() {
+    let fx = Fx::new();
+    fx.open_position();
+    fx.arm_guardian(300 * S7);
+    fx.set_collateral_price(3_000);
+    fx.sentinel.rescue(&fx.owner);
+    let first = fx.sentinel.state(&fx.owner);
+    assert!(first.spent > 0 && first.window_start == 1_000_000);
+    // just past midnight is not a new window; 24 h after the first rescue is
+    fx.env.ledger().set_timestamp(1_000_000 + 3_600);
+    assert_eq!(fx.sentinel.state(&fx.owner).window_start, 1_000_000);
 }
 
 #[test]

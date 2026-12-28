@@ -8,9 +8,9 @@ Sentinel is a Soroban contract that protects a Blend loan on Stellar testnet. To
 ./scripts/demo.sh
 ```
 
-Needs Stellar CLI 30+, Rust with the `wasm32v1-none` target, `curl` and `python3`. It builds the contract, creates two throwaway testnet accounts, takes one drop from Blend's public testnet faucet, opens a position, runs a rescue and a slash, and prints an explorer link for every step (about 3 minutes). No secrets or environment variables are needed. Unit tests: `cargo test` (20 tests). The static site in `web/` opens as plain HTML (`cd web && python3 -m http.server`).
+Needs Stellar CLI 30+, Rust with the `wasm32v1-none` target, `curl` and `python3`. It builds the contract, creates two throwaway testnet accounts, takes one drop from Blend's public testnet faucet, opens a position, runs a rescue and a slash, and prints an explorer link for every step (about 3 minutes). No secrets or environment variables are needed. Unit tests: `cargo test` (26 tests). The static site in `web/` opens as plain HTML (`cd web && python3 -m http.server`).
 
-This is a Stellar smart-contract workspace (Soroban). Each contract is a workspace member under `contracts/<name>/`.
+This is a Stellar smart-contract workspace (Soroban). Each contract is a workspace member under `contracts/<name>/`. The crate is `sentinel`.
 
 ## Layout
 
@@ -44,25 +44,16 @@ A single crate: `cargo test -p <name>`.
 
 ## Deploy and invoke
 
-On testnet, after a successful build:
+`./scripts/demo.sh` deploys and drives everything on testnet. To deploy by hand, one Sentinel serves one borrower, so the constructor takes the owner:
 
 ```sh
-stellar contract deploy \
-  --wasm target/wasm32v1-none/release/<name>.wasm \
-  --source-account <identity> \
-  --network testnet \
-  --alias <alias>
-
-stellar contract invoke \
-  --id <alias> \
-  --network testnet \
-  --source-account <identity> \
-  -- hello --to world
+stellar contract deploy --wasm target/wasm32v1-none/release/sentinel.wasm \
+  --source-account <identity> --network testnet -- \
+  --owner <G-address> --stake_token <asset contract> --min_stake 100000000 --slash_bps 2000 --grace_secs 60
+stellar contract invoke --id <contract id> --network testnet -- -h   # generated CLI for every function
 ```
-
-The sample `hello_world` contract exposes `hello(to: String) -> Vec<String>`. Replace that with your own functions; `stellar contract invoke --id <id> -- -h` prints the generated CLI for the deployed contract.
 
 ## Further reading
 
 - https://developers.stellar.org/docs/build/smart-contracts/overview
-- https://github.com/stellar/soroban-examples
+- https://github.com/blend-capital/blend-contracts-v2

@@ -48,7 +48,7 @@ call "$FEED" "$OWNER_KEY" set_data --admin "$OWNER" --base '{"Other":"USD"}' \
 setprice() { call "$FEED" "$OWNER_KEY" set_price_stable --prices "[\"$S7\",\"4200000\",\"$(( $1 * S7 ))\",\"650000000000\"]" 2>&1 | link; }
 setprice 4000
 SENT=$(stellar contract deploy --wasm target/wasm32v1-none/release/sentinel.wasm --source "$OWNER_KEY" --network $NET -- \
-  --stake_token $USDC --min_stake $((10*S7)) --slash_bps 2000 --grace_secs 60 2>&1 | grep -E '^C[A-Z0-9]{55}$' | tail -1)
+  --owner "$OWNER" --stake_token $USDC --min_stake $((10*S7)) --slash_bps 2000 --grace_secs 60 2>&1 | grep -E '^C[A-Z0-9]{55}$' | tail -1)
 echo "   feed     $FEED"; echo "   sentinel $SENT"
 
 say "5/9  Open a REAL position in the Blend pool through Sentinel: 0.5 wETH collateral, borrow 1000 USDC"
@@ -60,7 +60,8 @@ echo "   health: $(hf "$(read_ $SENT health --owner "$OWNER")")"
 say "6/9  Guardian stakes 50 USDC and accepts this owner; owner funds a 300 USDC buffer and assigns the guardian"
 call $SENT "$GUARD_KEY" stake --guardian "$GUARD" --amount $((50*S7)) 2>&1 | link
 call $SENT "$OWNER_KEY" fund_buffer --owner "$OWNER" --amount $((300*S7)) 2>&1 | link
-call $SENT "$GUARD_KEY" accept --guardian "$GUARD" --owner "$OWNER" 2>&1 | link
+SHASH=$(read_ $SENT settings_hash --owner "$OWNER" | tr -d '"')
+call $SENT "$GUARD_KEY" accept --guardian "$GUARD" --owner "$OWNER" --settings_hash "$SHASH" 2>&1 | link
 call $SENT "$OWNER_KEY" set_guardian --owner "$OWNER" --guardian "$GUARD" 2>&1 | link
 
 say "7/9  wETH falls 4000 -> 3000 in the test feed; the guardian rescues the position"

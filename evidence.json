@@ -1,71 +1,71 @@
 {
   "network": "Stellar testnet",
   "contracts": {
-    "sentinel": "CAZIFQCZZ3C5AFM45KVEU2VD3ULSRUX677V2NRJPH643EQM2W7IJIVUH",
+    "sentinel": "CDCEFH6MW2B6FMMZNIUUDEJUSLRQS4QYZ5NUHJN5W5IHEW6KL7J47HGL",
     "blend_pool": "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF",
-    "test_price_feed": "CDCZXRTHP32IVQTZ24WLGJ4GHJUMMKXJAVQEZQZ6756HCADT3JXE3HUH"
+    "test_price_feed": "CBC6WLG3SPJIOQKSXXU24FCTFCJ3DMOOW4WPWJIEPNZZQYHUTR3TOI4N"
   },
   "accounts": {
-    "owner": "GBDC5WIPXO7L6YNSX3RZQ3MLVFWRRSV4DLQLTQSZQ6N7TWWTOWXDMRX6",
-    "guardian": "GDISCKGLMVCQ7ODDR5WTPDSE5NIGMK7JRO27PW2MWWU5SHIZOPCOKTMD"
+    "owner": "GAWPJCRWSBNR4HDK2LXIMUTFWH3G3KHV4FGM5YWYX75JCH2LSRECWHSJ",
+    "guardian": "GBSD6EXA4JVLGFAZIRSAIUH3ULYYS5V7VMPO4TCQAV4TXR3ETHFHETG2"
   },
   "run_1_rescue": {
     "health_before_drop": "1.6150",
     "health_after_drop": "1.2113",
     "health_after_rescue": "1.5000",
-    "repaid_usdc": "192.4953717",
-    "guardian_fee_usdc": "1.9249537",
+    "repaid_usdc": "192.4966684",
+    "guardian_fee_usdc": "1.9249666",
     "steps": [
       {
         "step": "faucet: Blend testnet test tokens (1000 USDC, 0.5 wETH)",
-        "tx": "bd86ee884f66f4a0c8c1a7b009cc99ae1fe257f04df8db61aa151d0fb5d4f204"
+        "tx": "44553e681b639a007cf781c78a84970098bc4212df6acf9426024331e6f89b77"
       },
       {
         "step": "test price feed initialised",
-        "tx": "b05f8a8645dba1a898b1c8d723d8a36d16b5d0bc898ff8a2d0f4ffe97391fa10",
+        "tx": "8709dfca1ea2fb4942d74b265e1392a35bbfe91b282318c2bbf25d4930964960",
         "simulated": true
       },
       {
         "step": "test feed price set (wETH 4000)",
-        "tx": "eeeecc76d3069028cec08466852688ca35f4cef4b5d6ad497aa3a4d8328bfe29",
+        "tx": "292f1fc7b9bf414d4a9703ff40a5d0f93d2efb6306eefe6a7d558682e65301c5",
         "simulated": true
       },
       {
         "step": "open position with rules",
-        "tx": "24b5ae061cd37a1cbd80e4f371551a97eb39ba7a862ccb5c46f5cd181a948f32"
+        "tx": "d07e2dec938f331cdbdfc600de5a2db63f760ec2d9e8ef61ee6e77872e3e9056"
       },
       {
         "step": "deposit 0.5 wETH collateral into Blend via Sentinel",
-        "tx": "3e6cc6aa5a03bffbb11ee4f689b843a96342808a20292d32053688a03aaede8e"
+        "tx": "63239afe2e79f02ce5c49d615d0c0f7e44c57f74fa8a3e78a7cff9dea078d10c"
       },
       {
         "step": "borrow 1000 USDC from Blend via Sentinel",
-        "tx": "db324f3d476155fbb66304a6e69628d5b154c7bcf734d75ccef5b94c108a2b8d"
+        "tx": "9bb2d6af6c3aa03bf3ef83c43ad3421f7053a436c8d423f962c418da9b1cc42c"
       },
       {
         "step": "guardian stakes 50 USDC",
-        "tx": "11f87be5421cb24bbef5064233d3093f84595e78038e8c0b55670fc70b47c3e9"
+        "tx": "146bf36a1883ad080e760ea3012d5c6fc44888e7e53903a3d68414b41726978b"
       },
       {
         "step": "owner funds 300 USDC rescue buffer",
-        "tx": "95fd0dde38dd331565315af55cea787692120f04ead76367f7f076ae8195c50f"
+        "tx": "4c362ecc113b7b8921ab858627398d9d9db8ecc6f6db65cb6e87549942a44798"
       },
       {
         "step": "guardian accepts this owner",
-        "tx": "77d97559ada9ff70c68f1c604eec866217f4fb15d082e25bb45b958a6d04f16d"
+        "tx": "c46935822ae0c5c92a78c3bd0b694da02712e00c23c5e1b4653d9f33dad64312"
       },
       {
         "step": "owner assigns guardian",
-        "tx": "522aa6e983d3aeb47f4a36f310c622865b857ae32bca4f690853322129db6558"
+        "tx": "c9d9d88c27da96710b35ee82c6161fe01ef7666b6adec39dd32f505c811f0f0c"
       },
       {
         "step": "test feed price drop (wETH 4000 -> 3000)",
-        "tx": "63d4c2f3e32c37bbbbe6d5979322e716d480d94a2ab88c2b8e3ed35c2f321bff",
+        "tx": "4a83b61735135a091f42af4dde274c64ad61adb2221960b97808d1ef9606f96c",
         "simulated": true
       },
       {
         "step": "guardian rescue (repay on Blend, fee to guardian)",
-        "tx": "9336343226da832be1201312526719f9217fa88e394a877b9e50b6727992e9ca"
+        "tx": "0ba7a8944ccdf31028ed6241b282e4d993b0473ecec114ef49b829d608a52bc4"
       }
     ]
   },
@@ -75,16 +75,16 @@
     "steps": [
       {
         "step": "test feed price drop (wETH -> 2400)",
-        "tx": "a214f7446cc211c411ab232ce3b4b2a2c6d569a54e560b23bb7a4572fd920d09",
+        "tx": "3d3d8df6d1fbad5a5bfbea253b89e601693c0d3056022aa8ef6f7eb14fc8269a",
         "simulated": true
       },
       {
         "step": "flag unhealthy position (anyone)",
-        "tx": "e55a72aa7aa3e4d7c6de91457f9da5b9ebf6e80265a03927b7c911b217f69d9f"
+        "tx": "06fec74a8d34d6b6983e34ec9cda386bcafdf9796934c49e7ac5c5d2e84ccb4a"
       },
       {
         "step": "slash guardian after the 60 s grace period (anyone)",
-        "tx": "de102d6656ae07ed1c6dc86548a777bfb9989c16d582905a25d7fe57ddcdb51c"
+        "tx": "a613048a4f3c993ccc14f6c55c9f546a2d5b590af410b271c46d3733b73ded36"
       }
     ]
   },
