@@ -6,44 +6,55 @@
 <title>Sentinel: a guardian for your Blend loan</title>
 <meta name="description" content="A staked guardian that saves your Blend loan from liquidation, inside rules you set. Live on Stellar testnet.">
 <style>
-  :root{--bg:#0f1214;--panel:#171b1f;--line:#262c32;--text:#e8ecef;--mute:#8d98a3;--ok:#5ad19a;--warn:#f0b35a;--bad:#ef6b6b;--accent:#7fb0ff}
+  /* Guildhall visual system: pastel paper, flat colour, 1px ink rules, no shadows or gradients. */
+  :root{--bg:#f7f4ec;--panel:#fffdf8;--inset:#efeadc;--line:#d9d3c3;--ink:#26262b;--mute:#66655e;
+        --mint:#cfeedd;--sky:#d3e6fb;--lilac:#e2d9f8;--peach:#ffdcc9;--butter:#fbf0bd;--rose:#f9d6e2;
+        --ok:#2a6a4f;--warn:#85610c;--bad:#b0402c;--accent:#26262b;
+        --sans:"Google Sans","Google Sans Flex",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+        --mono:"Google Sans Code",ui-monospace,SFMono-Regular,Menlo,monospace}
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+  body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
   main{max-width:880px;margin:0 auto;padding:56px 22px 90px}
-  h1{font-size:44px;line-height:1.1;margin:0 0 14px;letter-spacing:-.02em}
-  h2{font-size:22px;margin:56px 0 14px;letter-spacing:-.01em}
-  p{margin:0 0 14px;color:#cdd5db}
-  .lead{font-size:20px;color:var(--text)}
+  h1{font-weight:400;font-size:clamp(34px,5vw,52px);line-height:1.06;margin:0 0 16px;letter-spacing:-.025em}
+  h2{font-weight:400;font-size:28px;line-height:1.1;margin:56px 0 14px;letter-spacing:-.025em}
+  p{margin:0 0 14px;color:var(--ink);max-width:40rem}
+  .lead{font-size:19px}
   .row{display:flex;gap:10px;flex-wrap:wrap;margin:22px 0 0}
-  a.btn{display:inline-block;padding:9px 15px;border:1px solid var(--line);border-radius:8px;color:var(--text);text-decoration:none;font-size:14px}
-  a.btn.primary{background:var(--accent);color:#0b1220;border-color:var(--accent);font-weight:600}
-  a{color:var(--accent)}
-  code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
-  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px}
+  a.btn{display:inline-block;padding:10px 15px;border:1px solid var(--ink);border-radius:3px;background:var(--panel);color:var(--ink);text-decoration:none;font-size:13px;font-weight:500;transition:background .14s}
+  a.btn:hover{background:var(--butter)}
+  a.btn.primary{background:var(--mint)}
+  a.btn.primary:hover{background:#bde6cf}
+  a{color:var(--ink);text-decoration-color:var(--ink);text-underline-offset:.2em}
+  a:hover{background:var(--butter)}
+  :focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:3px}
+  code,.mono{font-family:var(--mono);font-size:.88em}
+  .card{background:var(--panel);border:1px solid var(--ink);border-radius:4px;padding:20px}
   ol.steps{padding-left:20px;margin:0}
-  ol.steps li{margin:0 0 10px;color:#cdd5db}
-  ol.steps b{color:var(--text)}
-  table{width:100%;border-collapse:collapse;font-size:14.5px}
+  ol.steps li{margin:0 0 10px}
+  ol.steps b{font-weight:500}
+  table{width:100%;border-collapse:collapse;font-size:14px}
   th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
-  th{color:var(--mute);font-weight:500;font-size:12.5px;text-transform:uppercase;letter-spacing:.06em}
-  .tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;border:1px solid}
-  .tag.real{color:var(--ok);border-color:#2c5e49}
-  .tag.sim{color:var(--warn);border-color:#6b5428}
+  th{color:var(--mute);font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
+  .tag{display:inline-block;padding:1px 8px;border-radius:3px;font-size:12px;border:1px solid var(--ink);color:var(--ink)}
+  .tag.real{background:var(--mint)}
+  .tag.sim{background:var(--butter)}
   /* model */
   .model{display:grid;grid-template-columns:1fr 1fr;gap:22px}
-  @media(max-width:720px){.model{grid-template-columns:1fr}h1{font-size:34px}}
+  @media(max-width:720px){.model{grid-template-columns:1fr}}
   label{display:block;font-size:13px;color:var(--mute);margin:0 0 6px}
-  input[type=range]{width:100%;accent-color:var(--accent)}
-  .big{font-size:46px;font-weight:650;letter-spacing:-.02em;line-height:1}
-  .bar{position:relative;height:14px;background:#0c0f11;border:1px solid var(--line);border-radius:99px;margin:18px 0 8px;overflow:hidden}
-  .bar>i{position:absolute;top:0;bottom:0;left:0;border-radius:99px;transition:width .15s,background .15s}
-  .mark{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--mute)}
+  input[type=range]{width:100%;accent-color:var(--ink)}
+  .big{font-size:46px;font-weight:500;letter-spacing:-.02em;line-height:1}
+  .bar{position:relative;height:14px;background:var(--inset);border:1px solid var(--ink);border-radius:3px;margin:18px 0 8px;overflow:hidden}
+  .bar>i{position:absolute;top:0;bottom:0;left:0;transition:width .15s,background .15s}
+  .mark{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
   .scale{display:flex;justify-content:space-between;font-size:12px;color:var(--mute)}
-  button{background:var(--accent);color:#0b1220;border:0;border-radius:8px;padding:9px 14px;font-weight:600;font-size:14px;cursor:pointer}
-  button.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
-  button:disabled{opacity:.4;cursor:default}
+  button{background:var(--mint);color:var(--ink);border:1px solid var(--ink);border-radius:3px;padding:10px 14px;font:500 13px/1 var(--sans);cursor:pointer;transition:background .14s}
+  button:hover:not(:disabled){background:#bde6cf}
+  button.ghost{background:var(--panel)}
+  button.ghost:hover:not(:disabled){background:var(--butter)}
+  button:disabled{opacity:.5;cursor:default}
   .note{font-size:13px;color:var(--mute);margin-top:12px}
-  .log{font-size:13.5px;color:#cdd5db;min-height:44px;margin-top:12px}
+  .log{font-size:13.5px;min-height:44px;margin-top:12px}
   .ev a{text-decoration:none;border-bottom:1px dotted var(--mute)}
   .sim-row td:first-child:after{content:" (simulated)";color:var(--warn)}
   footer{margin-top:60px;color:var(--mute);font-size:13px}
@@ -62,11 +73,11 @@
   <h2>How it works</h2>
   <div class="card">
     <ol class="steps">
-      <li><b>Sentinel holds your position.</b> You deposit and borrow through the contract, so the Blend pool sees Sentinel as the borrower.</li>
-      <li><b>You set the rules.</b> A trigger health factor, a target, a daily cap and a guardian fee.</li>
-      <li><b>You fund a rescue buffer</b> and pick a guardian who has staked.</li>
+      <li><b>Sentinel holds your position.</b> One contract serves one borrower. You deposit and borrow through it, so the Blend pool sees Sentinel as the borrower.</li>
+      <li><b>You set the rules.</b> A trigger health factor, a target, a cap per 24 hours and a guardian fee.</li>
+      <li><b>You fund a rescue buffer</b> and pick a guardian who has staked and accepted your exact rules.</li>
       <li><b>A rescue only fires below your trigger.</b> The guardian repays just enough to reach the target, never above your cap.</li>
-      <li><b>A guardian who sits out is slashed.</b> Anyone can flag an unhealthy position and, after a grace period, slash the stake to the owner.</li>
+      <li><b>A guardian who sits out is slashed.</b> Anyone can flag an unhealthy position and, after a grace period, slash the stake to the owner, but only if a rescue was possible.</li>
     </ol>
   </div>
 
