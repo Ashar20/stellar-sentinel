@@ -65,20 +65,20 @@
   <h2>One contract, three guarantees.</h2>
   <div class="cols">
     <div class="card mint"><h3>Bounded</h3><p>Fires only below your trigger, up to your target, within your cap per 24 hours, from a buffer you funded.</p></div>
-    <div class="card sky"><h3>Staked</h3><p>The guardian posts a stake and accepts a hash of your exact rules. Sit out and anyone can slash.</p></div>
+    <div class="card sky"><h3>Bonded</h3><p>You buy cover from a signed quote; the guardian locks a bond. Miss the deadline and anyone can slash it.</p></div>
     <div class="card lilac"><h3>Checkable</h3><p>Health is computed on-chain from Blend&rsquo;s reserve data. Every step has a transaction.</p></div>
   </div>
 </section>
 
 <section class="slide">
   <p class="eyebrow">How it works</p>
-  <h2>Five steps.</h2>
+  <h2>Six steps.</h2>
   <ul>
     <li>Sentinel holds your position; you deposit and borrow through it.</li>
     <li>You set trigger, target, cap and fee.</li>
-    <li>You fund a buffer and pick a staked guardian who accepts your rules.</li>
-    <li>Below the trigger, the guardian repays just enough and earns the fee.</li>
-    <li>A guardian who sits out is flagged, then slashed to you.</li>
+    <li>You fund a buffer, collect signed quotes and buy the cheapest: premium paid up front, bond locked.</li>
+    <li>Below the trigger the guardian&rsquo;s policy engine acts or refuses, and logs why.</li><li>It repays just enough: your buffer first, then its own capped advance.</li>
+    <li>A guardian who sits out is flagged, then its bond is slashed to you.</li>
   </ul>
 </section>
 
@@ -88,7 +88,7 @@
   <div class="cols">
     <div class="card"><div class="big">1.62</div><p>borrowed 1,000 USDC against 0.5 wETH</p></div>
     <div class="card peach"><div class="big">1.21</div><p>after the price drop, below the 1.30 trigger</p></div>
-    <div class="card mint"><div class="big">1.50</div><p>after the guardian repaid 192.50 USDC, fee 1.92</p></div>
+    <div class="card mint"><div class="big">1.50</div><p>after the guardian repaid 192.49 USDC (73.68 of it advanced from its own funds)</p></div>
   </div>
   <p class="note" style="margin-top:18px">Try it at the live site: drag the price and press Guardian rescue (a model of the contract formula, not a transaction).</p>
 </section>
@@ -98,7 +98,7 @@
   <h2>Sentinel sits between you and the pool.</h2>
   <div class="cols two">
     <div class="card butter"><h3>On chain</h3><p>Soroban contract (SDK 30) holds the Blend position, stores rules, stake, buffer; reads a SEP-40 price feed; calls Blend <code>submit</code>.</p></div>
-    <div class="card rose"><h3>Off chain</h3><p><code>scripts/guardian_bot.py</code> watches health and calls <code>rescue</code>. Nothing else is needed to run a guardian.</p></div>
+    <div class="card rose"><h3>Off chain</h3><p>A Python agent (<code>agent/</code>) signs and serves quotes, runs the policy engine, calls <code>rescue</code> and logs each decision on chain.</p></div>
   </div>
 </section>
 
@@ -108,7 +108,7 @@
   <ul>
     <li>Real Blend testnet pool: deposit, borrow, rescue repay, all through the contract.</li>
     <li>Rescue and slash transactions with explorer links in the repo&rsquo;s <code>evidence.json</code>.</li>
-    <li>26 unit tests; one command (<code>./scripts/demo.sh</code>) replays everything in about 3 minutes.</li>
+    <li>35 contract tests and 11 agent tests; one command (<code>./scripts/demo.sh</code>) replays everything in about 8 minutes.</li><li>A <a href="/dashboard.html">guardian ledger</a> sums every event into guardian profit and loss.</li>
   </ul>
 </section>
 

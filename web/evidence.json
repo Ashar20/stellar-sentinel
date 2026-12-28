@@ -1,93 +1,121 @@
 {
   "network": "Stellar testnet",
   "contracts": {
-    "sentinel": "CBRMYRAD25J6PVFAMBDY56ENBTUJ5M4UHQT4YH2Q2D4YDARYPOW257MO",
+    "sentinel": "CAXYBTT3MYOCHGFJTFBPO76VVYK6L36HVXPLQU4SOGDVMW4GLAFRLBQC",
     "blend_pool": "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF",
-    "test_price_feed": "CC7Q5YUI7HZMAC6CGGNFDALG2TWKZAXX4E2AKRDDH6FMYSVCYQ2LN2PV"
+    "test_price_feed": "CBBB5CJVWRGS27JYA3TU2UKGHPFYNUZ4CBOABMOMRMEDGPV2NIWURVQ3"
   },
   "accounts": {
-    "owner": "GBN7S5ZDKMTT5LAM6KTV2EF4UWP7J2OVXRGW4W7OGR3XN4EPXWPZMQRS",
-    "guardian": "GDSTR7NK3YKYZRVOMX3R6NPUEQF55ANGZZVQHDGBYKXEGBD3L47VP43Z"
+    "owner": "GCCWQPCBRISLAVAKRDIM2NVAQMHAU7HHOSI6KAOBJZL5Q52M4OLDDAOU",
+    "winning_guardian": "GDSYXPWTSQAIBJ4P5HRZ7UB53F5YXIZUCVMMRZOBRSIWDTPBOGC7FBHM"
   },
   "run_1_rescue": {
     "health_before_drop": "1.6150",
     "health_after_drop": "1.2113",
     "health_after_rescue": "1.5000",
-    "repaid_usdc": "192.4976414",
-    "guardian_fee_usdc": "1.9249764",
+    "premium_usdc": "2.3000000",
+    "bond_usdc": "20.0000000",
+    "repaid_usdc": "192.4923584",
+    "advanced_usdc": "73.6804773",
+    "guardian_fee_usdc": "1.1881188",
     "steps": [
       {
         "step": "faucet: Blend testnet test tokens (1000 USDC, 0.5 wETH)",
-        "tx": "81e71f4c1c2a74930b2a5a56901bea8834a79d25ddfd337a091bf643a64a0868"
+        "tx": "f1de81a8da10f1b27208d7b6aef67fb0c7f4f2cb9e65fcbba683f0f87af1e84c"
       },
       {
         "step": "test price feed initialised",
-        "tx": "12e6b414b36b2b9ff303a14e5f1dca7988190de50c38213c3ba83206f3d05540",
+        "tx": "259713c884b532011307bcb52f916cd3119a78f63048f17c365668c7117fe05f",
         "simulated": true
       },
       {
         "step": "test feed price set (wETH 4000)",
-        "tx": "cc4be430b2bca6733743bac92e0439cc7868c061054b8b809f74700dc3bf7e08",
+        "tx": "b11eb747222a41e8da72e948e1897b74bbd2f809e65fdf362a645fdebd518057",
         "simulated": true
       },
       {
         "step": "open position with rules",
-        "tx": "24808954c2f0371c71f42a57d1b695516974957495462e9bb059d8f7fee91ddd"
+        "tx": "4d70a3255d63780083883a8ad5b8ef13ca4f28ae1d55864525c11d6d67fc2a52"
       },
       {
         "step": "deposit 0.5 wETH collateral into Blend via Sentinel",
-        "tx": "daf457a39d8d54a9b5a3df835da10afb62fc9f3cbdba97f66f752e1635f76e67"
+        "tx": "daaafc51ffc396f8adeb7b23404c53279783b11179d0bc51aa1d5c8606ba26b6"
       },
       {
         "step": "borrow 1000 USDC from Blend via Sentinel",
-        "tx": "2b38d3a998a50e33b3ddac9a9e074c1d90805e9d1fc796b25dfeb65cd5a360c7"
+        "tx": "d9c878252545a23b601b50908f25c09d80065e60f6460d13b82ae1c73d91c65b"
       },
       {
-        "step": "guardian stakes 50 USDC",
-        "tx": "bd5f3ee56192ea7a7f067a9a84194c85be102d2e38d39ce9ff30b9a3d807c9b5"
+        "step": "aurora stakes 50 USDC",
+        "tx": "babf69bc9bb19fca3a298a2dd3018b877c91eddbd6aafc10a513e82769b7acae"
       },
       {
-        "step": "owner funds 300 USDC rescue buffer",
-        "tx": "9f980fb7a4b120305aab4cafddce55ce49574de8a57090ebc8db311c360531ac"
+        "step": "aurora registers its quote key",
+        "tx": "4809a842ae027b48716e34a0a662d0144befe37e356a88c44c1619e60252657d"
       },
       {
-        "step": "guardian accepts this owner",
-        "tx": "3c8a74ef85ddaa977b0bc3a4cd1a76afa486af040fe511112176edf4151c1ec9"
+        "step": "basalt stakes 50 USDC",
+        "tx": "cf69102506db4b31688a53e5182fe9b8b196a95b2db1cc494c3fff076c030a82"
       },
       {
-        "step": "owner assigns guardian",
-        "tx": "9b65b27a14d8f2b9554e4719ee6a2b9c37e5909d3111859d15862630789df3b7"
+        "step": "basalt registers its quote key",
+        "tx": "cc673d5f198264b7874aefc01245b46e4f16d7b9ddcaf2db8d27c923bc7eae62"
+      },
+      {
+        "step": "cinder stakes 50 USDC",
+        "tx": "3e953a9e251e61a44042cd5904e6a5fc8fd0b60e17ad084b9b04196fdfede9e4"
+      },
+      {
+        "step": "cinder registers its quote key",
+        "tx": "c72f7fdb86f7de81f1db4dd7c9d822110829f9608acffc3b2f44ace7e8a8f4d6"
+      },
+      {
+        "step": "owner funds a 120 USDC rescue buffer",
+        "tx": "0e32810f7c29aaac68a8addc5dfa6e26c867b5c3af636b15b39dab4de5c97e43"
+      },
+      {
+        "step": "owner buys protection from the cheapest quote",
+        "tx": "c0ad00f8c26c89223d7df69aaf6d4278d3981d7b46e1f09f9aff39f09cd2e34d"
       },
       {
         "step": "test feed price drop (wETH 4000 -> 3000)",
-        "tx": "f3b439f0eea1362ec3ad220d4499d0844d70c10dc9ecb7d360dcc2d8851cc7fc",
+        "tx": "80f3344083cc35e453495fc61ae1ba7c7ed76423d96fa7e53a321b9009fd3595",
         "simulated": true
       },
       {
-        "step": "guardian bot rescue (repay on Blend, fee to guardian)",
-        "tx": "0a2b5abae92cec8be3a99d8a9a8c29374563683ff0009f89f7c9a05440a1bb09"
+        "step": "guardian keeper rescue (buffer first, then advance)",
+        "tx": "0714511680fc1f92f7735d1e0aa66f113f75155bff6133fa635fd5c40630c246"
+      },
+      {
+        "step": "owner repays the guardian's advance",
+        "tx": "e0f73ba1c22caba41af989f03cdc0b14443b2ca171e13336ccb25c1b3274b6d3"
       }
     ]
   },
   "run_2_slash": {
-    "health_after_drop": "1.2000",
     "slashed_usdc": "10.0000000",
     "steps": [
       {
         "step": "test feed price drop (wETH -> 2400)",
-        "tx": "4549e53003eaa2aeb12929d553f7b91150e4eb5bf8007841009fb9d567656a53",
+        "tx": "70a4e0c13413c0e432dfb6ed66b968de97b3000d5d674822daa4d341a51656da",
         "simulated": true
       },
       {
         "step": "flag unhealthy position (anyone)",
-        "tx": "e20cf0a789c5235eb8da130498aeabc3fb4e8d2b88755bfeaa70cc74fda94035"
+        "tx": "59f9990525ce88eb959d1436e304e0e81df46945669f26fee0aa92d484394bae"
       },
       {
-        "step": "slash guardian after the 60 s grace period (anyone)",
-        "tx": "7c7e5e2ecbf2abd3c3c15b4d1e574f5c12c1a22b18cfb94bc0b5fdaf421a6b4a"
+        "step": "slash the silent guardian's bond after its deadline (anyone)",
+        "tx": "2dcb4bc5856ed002588c121fc330af3ec43f98ebb45860dc9f91566b7266afe7"
       }
     ]
   },
+  "decisions": [
+    {
+      "code": 1,
+      "memo": "act: health 1.211 < trigger 1.300; repay 192.49 (advance 73.68); fee 1.19 vs cost 3.73; refusing would risk a 10.00 slash"
+    }
+  ],
   "transcript": "evidence/reference-run.txt",
   "explorer_base": "https://stellar.expert/explorer/testnet/tx/"
 }

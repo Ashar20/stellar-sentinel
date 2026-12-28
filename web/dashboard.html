@@ -67,7 +67,9 @@ Promise.all([fetch('events.json').then(r=>r.json()),fetch('evidence.json').then(
     case 'Slashed':return `${short(p.guardian)} lost ${u(p.amount)} of its bond to the owner`;
     case 'PolicyEnded':return `${short(p.guardian)}'s policy ended, bond unlocked`;
     case 'Decision':return `${CODE[p.code]??p.code}`;default:return ''}};
-  const tx=e=>e.tx_hash?`<a class="tx" target="_blank" rel="noopener" href="${evid.explorer_base}${e.tx_hash}">${e.tx_hash.slice(0,8)}…</a>`:'<a target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/contract/'+sent+'">contract</a>';
+  const STEP={PolicyBought:'owner buys',Rescued:'guardian keeper rescue',AdvanceRepaid:'owner repays',Flagged:'flag unhealthy',Slashed:'slash the silent',PolicyEnded:'slash the silent'};
+  const all=[...evid.run_1_rescue.steps,...evid.run_2_slash.steps];
+  const tx=e=>{const k=STEP[e.event_name], st=k&&all.find(x=>x.step.startsWith(k)); return st?`<a class="tx" target="_blank" rel="noopener" href="${evid.explorer_base}${st.tx}">${st.tx.slice(0,8)}…</a>`:'<a target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/contract/'+sent+'">contract</a>'};
   document.querySelector('#tl tbody').innerHTML=ev.map(e=>`<tr><td class="mono">${(e.ledger_closed_at||'').replace('T',' ').replace('Z','')}</td><td><span class="chip k-${e.event_name}">${e.event_name}</span></td><td>${det(e)}</td><td>${tx(e)}</td></tr>`).join('');
   document.getElementById('src').textContent=`${ev.length} events from contract ${sent}. Source: events.json, saved by scripts/demo.sh from the Stellar RPC.`;
 }).catch(e=>{document.querySelector('main').insertAdjacentHTML('beforeend','<p>Could not load the event log: '+e+'</p>')});

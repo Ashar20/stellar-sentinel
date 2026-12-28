@@ -1,37 +1,47 @@
 # Sentinel
 
-**A staked guardian that saves your Blend loan from liquidation, inside rules you set.**
+**A guardian market that protects your Blend loan from liquidation. Buy cover from a signed quote, with the guardian's money on the line.**
 
-- Contract (testnet): [`CBRMYRAD25J6PVFAMBDY56ENBTUJ5M4UHQT4YH2Q2D4YDARYPOW257MO`](https://stellar.expert/explorer/testnet/contract/CBRMYRAD25J6PVFAMBDY56ENBTUJ5M4UHQT4YH2Q2D4YDARYPOW257MO)
+- Contract (testnet): [`CAXYBTT3MYOCHGFJTFBPO76VVYK6L36HVXPLQU4SOGDVMW4GLAFRLBQC`](https://stellar.expert/explorer/testnet/contract/CAXYBTT3MYOCHGFJTFBPO76VVYK6L36HVXPLQU4SOGDVMW4GLAFRLBQC)
 - Lending pool it protects: Blend testnet pool [`CCEBVDYM…HGF`](https://stellar.expert/explorer/testnet/contract/CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF)
-- Live site: [stellar-sentinel-sooty.vercel.app](https://stellar-sentinel-sooty.vercel.app) (interactive rescue model and every transaction)
-- Pitch deck: [/pitch](https://stellar-sentinel-sooty.vercel.app/pitch/)
-- Run it: `./scripts/demo.sh` (one command, about 3 minutes, no wallet needed)
-- Every transaction from a reference run: [`evidence.json`](https://github.com/Ashar20/stellar-sentinel/blob/dea55c8247375d33700d409c4f1aa3a102a6a6fa/evidence.json)
+- Live site: [stellar-sentinel-sooty.vercel.app](https://stellar-sentinel-sooty.vercel.app) · [guardian ledger](https://stellar-sentinel-sooty.vercel.app/dashboard.html) · [pitch deck](https://stellar-sentinel-sooty.vercel.app/pitch/)
+- Run it: `./scripts/demo.sh` (one command, about 8 minutes, no wallet needed)
+- Every transaction from a reference run: [`evidence.json`](https://github.com/Ashar20/stellar-sentinel/blob/PIN/evidence.json)
 
 ## The problem
 
 Borrowers on Blend get liquidated when their collateral falls, usually while nobody is watching.
 Blend's liquidation bots work for the pool and for whoever profits from liquidating. A borrower can
-repay by hand, but only if they are awake and watching. Sentinel makes that response automatic,
-bounded by rules the borrower sets, and puts a guardian's stake behind showing up.
+repay by hand, but only if they are awake. Sentinel turns the response into a product the borrower
+buys: guardians compete on price, and each one puts money behind showing up.
 
 ## How it works
 
-1. **Sentinel holds your position.** One Sentinel contract serves one borrower (deploy one per
-   borrower; the constructor takes the owner). You deposit and borrow through the Sentinel contract, so the Blend
-   pool sees Sentinel as the borrower. (Blend's `submit` needs the position owner's signature, so a
-   helper can only act for you if the contract itself is the owner.)
-2. **You set the rules:** a trigger health factor, a target health factor, a daily spending cap and a
-   guardian fee.
-3. **You fund a rescue buffer** and choose a guardian who has put up a stake and agreed to watch you. The guardian accepts a hash of your exact rules (pool, feed, caps, fee), so
-   you cannot change them afterwards without their consent.
-4. **A rescue only fires below your trigger.** The guardian repays just enough debt from your buffer to
-   reach the target, never more than your cap in any rolling 24 hours, and earns the fee. Health is computed on-chain from
-   the pool's own reserve data.
-5. **A guardian who sits out is slashed.** Anyone can flag a position that is below the trigger. If it
-   is still below after a grace period and a rescue was actually possible (cap left and buffer
-   available), anyone can slash part of the guardian's stake to the owner, at most once a day.
+1. **Sentinel holds your position.** One Sentinel contract serves one borrower. You deposit and borrow
+   through it, so the Blend pool sees Sentinel as the borrower. (Blend's `submit` needs the position
+   owner's signature, so a helper can only act for you if the contract itself is the owner.)
+2. **You set the rules:** trigger health, target health, a cap per rolling 24 hours, a fee.
+3. **Guardians quote.** Each guardian stakes USDC and registers an ed25519 quote key. A guardian's
+   agent prices cover from recent ETH volatility and signs a quote: premium, bond, advance limit,
+   rescue deadline, term, expiry, nonce. Guardians decline positions they do not want.
+4. **You buy cover while healthy.** `buy_protection` verifies the signature on-chain, pays the premium
+   to the guardian up front and locks the quoted bond from the guardian's stake for this policy.
+   A quote works once, only for you, and only against your exact rules (the signature covers their hash).
+5. **A rescue fires only below your trigger.** The guardian's policy engine decides whether to act or
+   refuse (deterministic rules, below) and records the decision on chain. A rescue repays just enough
+   debt to reach the target, never more than your cap: your buffer first (the fee comes from it),
+   then a capped advance from the guardian's own funds, which you owe back and repay later.
+6. **A guardian who sits out loses the bond.** Anyone can flag a position below the trigger. If it is
+   still below once the policy's deadline has passed, and a rescue was actually possible, anyone can
+   slash the bond to the owner.
+
+### The policy engine
+
+`agent/policy.py` decides act or refuse from numbers only: health against trigger, the contract's own
+`preview_rescue` plan (amount, advance, fee), the guardian's free funds, the bond at risk. It refuses
+when the advance exceeds what the guardian can put up, when health is too low for an advance to be
+recovered, or when acting loses more than being slashed would. The explanation recorded on chain is
+a template filled from the same numbers. No language model is involved in any decision.
 
 ## What is real and what is simulated
 
@@ -39,37 +49,50 @@ bounded by rules the borrower sets, and puts a guardian's stake behind showing u
 |---|---|
 | Blend position (collateral, borrow, repay) | Real, on the live Blend testnet pool, held by the Sentinel contract |
 | Health factor | Real, computed on-chain from Blend's reserve data |
-| Rescue, daily cap, guardian fee | Real transactions, enforced by the contract |
-| Guardian stake, flag, slash | Real transactions, enforced by the contract |
-| Test tokens | Blend's public testnet faucet |
-| Collateral price move | Simulated: a price feed we control stands in for a market fall, because a real crash cannot be ordered on demand. Sentinel reads the feed you configure (SEP-40 `lastprice`); Sentinel is not wired to a live market oracle in this build: pointing `feed` at Reflector is a settings change, not something we ran. |
-| Guardian | A real bot ([`scripts/guardian_bot.py`](scripts/guardian_bot.py)) watches health and sends the rescue. In the demo one person controls both the owner and guardian accounts. |
+| Quotes, premium, bond, advance, rescue, flag, slash | Real transactions, enforced by the contract. Quote signatures are checked on-chain |
+| Decisions | Real: the guardian agent's `Decision` events, written by the guardian's own transaction |
+| Test tokens | Blend's public testnet faucet, one drop per demo run |
+| Collateral price move | Simulated: a price feed we control stands in for a market fall, because a crash cannot be ordered on demand. Sentinel reads the feed in your settings (SEP-40 `lastprice`); it is not wired to a live oracle in this build |
+| Quote pricing input | Real public data (CoinGecko 14-day ETH volatility). If the API is unreachable the agent uses a fixed fallback and says so in the quote note |
+| Guardians | Three real agent processes with different risk settings, run by one person in the demo (the same machine controls the owner and all three guardians) |
+
+Not built: ENS-style names for guardians, a Hedera/HCS log or HashScan (Soroban events and Stellar
+Expert are the audit trail here), x402 paid data or payments, a database or React dashboard (the
+[guardian ledger](web/dashboard.html) is a static page over the saved event log), and an AI model
+for the explanations (they are templated).
 
 ## Run it
 
 Needs the [Stellar CLI](https://developers.stellar.org/docs/tools/cli) 30+, Rust 1.84+ with the
-`wasm32v1-none` target (`rustup target add wasm32v1-none`), `curl` and `python3`.
+`wasm32v1-none` target (`rustup target add wasm32v1-none`), `curl` and `python3` (3.9+, no packages).
 
 ```bash
 git clone https://github.com/Ashar20/stellar-sentinel.git && cd stellar-sentinel
 ./scripts/demo.sh
 ```
 
-The script builds the contract, creates two throwaway testnet accounts, takes one drop from Blend's
-testnet faucet, opens a position, drops the test price, runs the guardian bot (a rescue), then runs a missed rescue and a
-slash. It prints an explorer link for every step. Each run deploys a fresh contract, so IDs differ
-from the reference run below. If Blend's faucet is down, the same run is saved in
+The script builds the contract, creates four throwaway testnet accounts (owner and three guardians),
+takes one drop from Blend's faucet, opens a position, starts three quote servers, buys the cheapest
+quote, drops the test price, lets the winning guardian's keeper rescue (with an advance), has the owner
+repay it, then drops the price again and slashes the now-silent guardian after its deadline. It prints
+an explorer link for every step and saves the contract's events to `evidence/last-events.json`.
+Each run deploys a fresh contract. If Blend's faucet is down, the same run is saved in
 [`evidence/reference-run.txt`](evidence/reference-run.txt) and [`evidence.json`](evidence.json).
-Unit tests: `cargo test` (26 tests, mock pool and feed).
+
+Tests: `cargo test` (35 contract tests, mock pool and feed) and
+`python3 -m unittest discover -s agent/tests` (11 agent tests, including the RFC 8032 signing vectors).
+The Rust and Python sides share test vectors for the quote's address encoding.
 
 ## Reference run (hand-checked)
 
-| Step | Health factor |
+| Step | Result |
 |---|---|
-| Borrowed 1,000 USDC against 0.5 wETH | 1.6150 |
-| Test price: wETH 4,000 → 3,000 | 1.2113 |
-| After guardian rescue (repaid 192.50 USDC, fee 1.92 USDC) | 1.5000 |
-| Test price: wETH → 2,400, guardian idle, flagged, slashed after 60 s | 1.2000, 10 USDC to owner |
+| Borrowed 1,000 USDC against 0.5 wETH | health 1.6150 |
+| Quotes | aurora 2.30 USDC (bond 20, advance up to 80), basalt 3.30 (bond 30, advance up to 120), cinder declined (trigger under its minimum). Cheapest bought |
+| Test price: wETH 4,000 → 3,000 | health 1.2113 |
+| Policy engine: act. Rescue repaid 192.49 USDC: 118.81 from the buffer, 73.68 advanced by the guardian, fee 1.19 | health 1.5000 |
+| Owner repays the advance | 73.68 USDC back to the guardian |
+| Test price: wETH → 2,400, guardian silent, flagged, slashed after its 60 s deadline | 10 USDC of its bond to the owner |
 
 Hand check at 4,000: collateral 0.5 × 4,000 × 0.85 = 1,700; debt 1,000 ÷ 0.95 = 1,052.6; health 1.615.
 
@@ -79,22 +102,29 @@ Hand check at 4,000: collateral 0.5 × 4,000 × 0.85 = 1,700; debt 1,000 ÷ 0.95
 |---|---|---|
 | `open` | owner | Register a position and its rules |
 | `deposit_collateral`, `borrow` | owner | Act on Blend through Sentinel; a borrow that leaves health under the trigger is refused |
-| `fund_buffer`, `set_guardian`, `clear_guardian` | owner | Money guardians may use; who may use it |
-| `repay`, `withdraw_buffer`, `withdraw_collateral` | owner | Take money back out; a collateral withdrawal that breaks the trigger is refused |
-| `stake`, `accept`, `resign`, `unstake` | guardian | Stake behind a guardian address, agree to one owner's exact settings, step down (not while flagged), take stake back when no owner relies on it |
-| `rescue` | guardian | Repay debt when below the trigger, within the target, cap and buffer |
+| `fund_buffer`, `withdraw_buffer`, `repay`, `withdraw_collateral` | owner | Manage the buffer and the position; a collateral withdrawal that breaks the trigger is refused |
+| `stake`, `register`, `unstake` | guardian | Stake USDC, register the quote key, take back stake that is not locked as a bond |
+| `buy_protection`, `end_policy` | owner, anyone | Buy cover from a signed quote; close an expired policy and unlock the bond |
+| `rescue`, `log_decision` | policy guardian | Repay debt below the trigger (buffer, then advance); record a decision |
+| `repay_advance` | owner | Pay the guardian back |
 | `flag`, `slash` | anyone | Hold an idle guardian to account |
-| `health`, `settings`, `settings_hash`, `state`, `stake_of` | anyone | Read state |
+| `health`, `preview_rescue`, `quote_message`, `settings`, `settings_hash`, `state`, `policy`, `stake_of`, `locked_of`, `pubkey_of`, `get_config` | anyone | Read state |
 
-Source: [`contracts/sentinel/src/lib.rs`](https://github.com/Ashar20/stellar-sentinel/blob/dea55c8247375d33700d409c4f1aa3a102a6a6fa/contracts/sentinel/src/lib.rs). Tests with a mock pool and feed:
-[`contracts/sentinel/src/test.rs`](https://github.com/Ashar20/stellar-sentinel/blob/dea55c8247375d33700d409c4f1aa3a102a6a6fa/contracts/sentinel/src/test.rs) (26 tests).
+The guardian's advance is pulled with a token allowance the guardian grants the contract, because its
+exact size depends on interest accrued in the ledger the transaction lands in.
+
+Source: [`contracts/sentinel/src/lib.rs`](https://github.com/Ashar20/stellar-sentinel/blob/PIN/contracts/sentinel/src/lib.rs),
+tests: [`contracts/sentinel/src/test.rs`](https://github.com/Ashar20/stellar-sentinel/blob/PIN/contracts/sentinel/src/test.rs).
+Agent: [`agent/`](https://github.com/Ashar20/stellar-sentinel/tree/PIN/agent) (`ed25519.py` signing, `market.py` quotes,
+`policy.py` decisions, `keeper.py` watch loop, `chain.py` CLI and message encoding).
 
 ## Limits
 
-- One borrower per contract. Sharing one pool position between several owners would let one borrow against another's collateral, so the contract refuses any other owner.
-- The price source is whatever feed the owner configures, which the guardian reviews before accepting. Slash size is a fraction of the stake, not of the loan.
+- One borrower per contract. Sharing one pool position between owners would let one borrow against another's collateral, so the contract refuses any other owner.
+- The price source is whatever feed the owner configures; a quote is signed against those settings. Slash size is a fraction of the bond, not of the loan.
+- A guardian's advance is an unsecured loan to the owner until repaid; the guardian's policy engine prices that risk, and the contract caps it at the quoted limit.
 - Testnet only, not audited.
 
 ## Built with
 
-Soroban SDK 30, Stellar CLI 30.1, Blend v2 (testnet pool, public faucet, and the mock price-feed wasm Blend publishes for testnet), SEP-40 price feeds. MIT licensed.
+Soroban SDK 30, Stellar CLI 30.1, Blend v2 (testnet pool, public faucet, and the mock price-feed wasm Blend publishes for testnet), SEP-40 price feeds, ed25519 quote signatures. MIT licensed.
