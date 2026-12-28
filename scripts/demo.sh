@@ -66,6 +66,7 @@ curl -s -m 30 "$FAUCET/getAssets?userId=$OWNER" > "/tmp/sentinel-faucet-$RUN.b64
 stellar tx sign "/tmp/sentinel-faucet-$RUN.b64" --sign-with-key "$OWNER_KEY" --network $NET 2>/dev/null | stellar tx send --network $NET 2>&1 | link "faucet: Blend testnet test tokens (1000 USDC, 0.5 wETH)"
 for K in "$B_KEY" "$GA_KEY" "$GB_KEY" "$GC_KEY"; do stellar tx new change-trust --source "$K" --line USDC:$ISSUER --network $NET >/dev/null 2>&1; done
 for G in "$GA" "$GB" "$GC"; do call $USDC "$OWNER_KEY" transfer --from "$OWNER" --to "$G" --amount $((150*S7)) >/dev/null; done
+call $USDC "$OWNER_KEY" transfer --from "$OWNER" --to "$B" --amount $((50*S7)) >/dev/null  # covers interest when the second borrower closes their debt
 
 say "4/10  Deploy a test price feed (SIMULATED: stands in for a market price move) and Sentinel"
 FEED=$(stellar contract deploy --wasm-hash $FEED_WASM_HASH --source "$OWNER_KEY" --network $NET 2>&1 | grep -E '^C[A-Z0-9]{55}$' | tail -1)
@@ -133,7 +134,7 @@ echo "   guardian stake left: $(python3 -c "print(int($(read_ $SENT stake_of --g
 say "Clean up: the owner repays the remaining debt and takes the collateral back, so the shared pool is left as it was found"
 call $SENT "$OWNER_KEY" repay --owner "$OWNER" --amount $((1200*S7)) 2>&1 | link "owner repays the remaining Blend debt (excess is returned)"
 call $SENT "$OWNER_KEY" withdraw_collateral --owner "$OWNER" --asset $WETH --amount $((S7/2)) 2>&1 | link "owner withdraws the collateral"
-call $SENT "$B_KEY" repay --owner "$B" --amount $((500*S7)) 2>&1 | link "second borrower repays their Blend debt (excess is returned)"
+call $SENT "$B_KEY" repay --owner "$B" --amount $((450*S7)) 2>&1 | link "second borrower repays their Blend debt (excess is returned)"
 call $SENT "$B_KEY" withdraw_collateral --owner "$B" --asset $XLM --amount $((4000*S7)) 2>&1 | link "second borrower withdraws their XLM"
 
 say "10/10  Done. Save the on-chain log and the run record"
