@@ -402,8 +402,7 @@ impl Sentinel {
         let cfg = config(&env);
         let now = env.ledger().timestamp();
         let st = load_state(&env, &owner);
-        if let Some(p) = load_policy(&env, &owner) {
-            let _ = p;
+        if load_policy(&env, &owner).is_some() {
             return Err(Error::PolicyActive);
         }
         if st.owed > 0 {
@@ -979,7 +978,8 @@ fn owed_debt(env: &Env, s: &Settings) -> i128 {
     let mut owed = 0i128;
     for (idx, d_tokens) in positions.liabilities.iter() {
         if list.get(idx) == Some(s.debt_asset.clone()) {
-            owed = d_tokens * reserve.data.d_rate / SCALAR_12;
+            // round up so a repayment never leaves a stroop of debt behind
+            owed = (d_tokens * reserve.data.d_rate + SCALAR_12 - 1) / SCALAR_12;
         }
     }
     owed
@@ -1134,7 +1134,10 @@ fn close_policy(env: &Env, owner: &Address, p: &Policy) {
 /// Bytes a guardian signs: a fixed tag, the contract, owner and guardian as XDR addresses, the
 /// settings hash, then every number big-endian. Off-chain signers build the same bytes.
 fn quote_message(env: &Env, owner: &Address, q: &Quote, settings_hash: &BytesN<32>) -> Bytes {
-    let mut m = Bytes::from_slice(env, b"SNTL-QUOTE-1");
+    // The network id (hash of the network passphrase) stops a quote signed for testnet being
+    // replayed on a same-address deployment on another network.
+    let mut m = Bytes::from_slice(env, b"SNTL-QUOTE-2");
+    m.append(&Bytes::from_array(env, &env.ledger().network_id().to_array()));
     m.append(&env.current_contract_address().to_xdr(env));
     m.append(&owner.clone().to_xdr(env));
     m.append(&q.guardian.clone().to_xdr(env));

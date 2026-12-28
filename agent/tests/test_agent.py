@@ -27,17 +27,31 @@ class Message(unittest.TestCase):
     def test_quote_message_length_and_prefix(self):
         q = dict(guardian=G, premium=1, bond=2, advance_cap=3, deadline_secs=4, term_secs=5, expiry=6, nonce=7)
         m = chain.quote_message(C, G, q, bytes(32))
-        self.assertTrue(m.startswith(b"SNTL-QUOTE-1"))
-        self.assertEqual(len(m), 12 + 40 + 44 + 44 + 32 + 3 * 16 + 4 * 8)
+        self.assertTrue(m.startswith(b"SNTL-QUOTE-2"))
+        self.assertEqual(len(m), 12 + 32 + 40 + 44 + 44 + 32 + 3 * 16 + 4 * 8)
         self.assertEqual(m[-8:], (7).to_bytes(8, "big"))
+
+
+    def test_network_id_is_the_passphrase_hash_and_changes_the_message(self):
+        self.assertEqual(chain.network_id().hex(),
+                         "cee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472")
+        q = dict(guardian=G, premium=1, bond=2, advance_cap=3, deadline_secs=4, term_secs=5, expiry=6, nonce=7)
+        other = chain.network_id("Public Global Stellar Network ; September 2015")
+        self.assertNotEqual(chain.quote_message(C, G, q, bytes(32)), chain.quote_message(C, G, q, bytes(32), other))
 
 
 class Pricing(unittest.TestCase):
     def test_riskier_guardian_charges_more(self):
         market._vol_cache.update(v=(0.05, "test"), t=10**12)
-        cheap, _ = market.price_premium(market.PROFILES["cinder"], 500, 3600)
-        dear, _ = market.price_premium(market.PROFILES["basalt"], 500, 3600)
+        base = market.PROFILES["aurora"]
+        cheap, _ = market.price_premium(dict(base, k=0.3), 500, 3600)
+        dear, _ = market.price_premium(dict(base, k=0.9), 500, 3600)
         self.assertLess(cheap, dear)
+
+    def test_bigger_advance_limit_costs_more(self):
+        base = market.PROFILES["aurora"]
+        self.assertLess(market.price_premium(dict(base, advance_cap=50), 500, 3600)[0],
+                        market.price_premium(dict(base, advance_cap=200), 500, 3600)[0])
 
     def test_pick_takes_cheapest_with_enough_advance(self):
         def q(prem, adv):
@@ -46,6 +60,19 @@ class Pricing(unittest.TestCase):
         self.assertEqual(market.pick(quotes)["quote"]["premium"], "200")
         self.assertEqual(market.pick(quotes, need_advance=50)["quote"]["premium"], "300")
         self.assertIsNone(market.pick(quotes, need_advance=500))
+
+
+class Economics(unittest.TestCase):
+    def test_premium_covers_the_expected_advance_loss(self):
+        market._vol_cache.update(v=(0.03, "test"), t=10**12)
+        for name, prof in market.PROFILES.items():
+            premium, _ = market.price_premium(prof, 500, 3600)
+            self.assertGreaterEqual(premium, prof["advance_cap"] * market.ADVANCE_DEFAULT_RISK, name)
+
+    def test_longer_terms_cost_more(self):
+        market._vol_cache.update(v=(0.03, "test"), t=10**12)
+        p = market.PROFILES["aurora"]
+        self.assertLess(market.price_premium(p, 500, 3600)[0], market.price_premium(p, 500, 7 * 86400)[0])
 
 
 class Policy(unittest.TestCase):
@@ -73,6 +100,16 @@ class Policy(unittest.TestCase):
         d = policy.decide(hf=1.2, plan=dict(total=500, advance=400, fee=1), guardian_free=1000,
                           params=p, trigger=1.3, bond=20, slash_bps=5000)
         self.assertEqual(d.code, policy.REFUSE_COST)
+
+    def test_small_advance_at_low_health_is_still_acted_on(self):
+        # refusing costs a 10 USDC slash, losing half of a 4 USDC advance costs 2: act
+        d = policy.decide(hf=1.01, plan=dict(total=100, advance=4, fee=1), guardian_free=100, **self.base)
+        self.assertEqual(d.code, policy.ACT)
+
+    def test_unsafe_refusal_explains_itself(self):
+        d = policy.decide(hf=1.01, plan=dict(total=192, advance=70, fee=1), guardian_free=100, **self.base)
+        self.assertIn("likely lost", d.memo())
+        self.assertLessEqual(len(d.memo()), 200)
 
     def test_buffer_only_rescue_is_not_refused_in_a_deep_drop(self):
         d = policy.decide(hf=1.01, plan=dict(total=100, advance=0, fee=1), guardian_free=0, **self.base)

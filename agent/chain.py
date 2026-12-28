@@ -1,5 +1,6 @@
 """Talking to the chain: the Stellar CLI for calls, plus the byte layout guardians sign."""
 import base64
+import hashlib
 import json
 import re
 import struct
@@ -31,8 +32,16 @@ def address_xdr(addr: str) -> bytes:
     raise ValueError("unsupported address " + addr)
 
 
-def quote_message(contract: str, owner: str, quote: dict, settings_hash: bytes) -> bytes:
-    m = b"SNTL-QUOTE-1"
+TESTNET_PASSPHRASE = "Test SDF Network ; September 2015"
+
+
+def network_id(passphrase: str = TESTNET_PASSPHRASE) -> bytes:
+    return hashlib.sha256(passphrase.encode()).digest()
+
+
+def quote_message(contract: str, owner: str, quote: dict, settings_hash: bytes,
+                  net_id: bytes = None) -> bytes:
+    m = b"SNTL-QUOTE-2" + (net_id or network_id())
     m += address_xdr(contract) + address_xdr(owner) + address_xdr(quote["guardian"])
     m += settings_hash
     for k in ("premium", "bond", "advance_cap"):

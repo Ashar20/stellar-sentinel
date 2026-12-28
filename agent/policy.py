@@ -11,7 +11,8 @@ NAMES = {WAIT: "wait", ACT: "act", REFUSE_COST: "refuse:unprofitable", REFUSE_UN
 class Params:
     tx_cost: float = 0.05        # USDC-equivalent cost of sending one transaction
     default_risk: float = 0.05   # chance the owner never repays an advance
-    min_safe_hf: float = 1.05    # below this an advance is likely to be lost, so it is refused
+    min_safe_hf: float = 1.05    # below this health an advance is much more likely to be lost
+    unsafe_risk: float = 0.50    # chance the advance is lost when health is below min_safe_hf
 
 
 @dataclass
@@ -40,7 +41,9 @@ def decide(*, hf, trigger, plan, guardian_free, bond, slash_bps, params: Params 
 
     slash = bond * slash_bps / 10_000
     advance, fee = plan["advance"], plan["fee"]
-    cost = params.tx_cost + advance * params.default_risk
+    unsafe = hf < params.min_safe_hf
+    risk = params.unsafe_risk if unsafe else params.default_risk
+    cost = params.tx_cost + advance * risk
     net_act = fee - cost
     net_refuse = -slash  # a guardian that does nothing is flagged and then slashed
     d = Decision(ACT, [], net_act, net_refuse)
@@ -49,13 +52,12 @@ def decide(*, hf, trigger, plan, guardian_free, bond, slash_bps, params: Params 
         d.code = REFUSE_FUNDS
         d.reasons.append(f"advance {advance:.2f} exceeds the {guardian_free:.2f} USDC I can put up")
         return d
-    if advance > 0 and hf < params.min_safe_hf:
-        d.code = REFUSE_UNSAFE
-        d.reasons.append(f"health {hf:.3f} is under {params.min_safe_hf:.2f}: an advance of {advance:.2f} is likely lost")
-        return d
     if net_act < net_refuse:
-        d.code = REFUSE_COST
-        d.reasons.append(f"acting nets {net_act:.2f} but being slashed costs {slash:.2f}: refusing is cheaper")
+        # One comparison decides: refusing costs the slash, acting costs the expected loss on the advance.
+        d.code = REFUSE_UNSAFE if unsafe else REFUSE_COST
+        why = (f"health {hf:.3f} is under {params.min_safe_hf:.2f}, so the {advance:.2f} advance is likely lost; "
+               if unsafe else "")
+        d.reasons.append(f"{why}acting nets {net_act:.2f} but being slashed costs {slash:.2f}: refusing is cheaper")
         return d
     d.reasons.append(
         f"health {hf:.3f} < trigger {trigger:.3f}; repay {plan['total']:.2f} "

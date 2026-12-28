@@ -544,7 +544,8 @@ fn quote_message_matches_the_documented_layout() {
     use soroban_sdk::xdr::ToXdr;
     let fx = Fx::new();
     let q = fx.quote(2 * S7, 20 * S7, 100 * S7, 60, 3_600);
-    let mut m = Bytes::from_slice(&fx.env, b"SNTL-QUOTE-1");
+    let mut m = Bytes::from_slice(&fx.env, b"SNTL-QUOTE-2");
+    m.append(&Bytes::from_array(&fx.env, &fx.env.ledger().network_id().to_array()));
     m.append(&fx.sentinel.address.clone().to_xdr(&fx.env));
     m.append(&fx.owner.clone().to_xdr(&fx.env));
     m.append(&fx.guardian.clone().to_xdr(&fx.env));

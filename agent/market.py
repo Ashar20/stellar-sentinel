@@ -17,6 +17,7 @@ PROFILES = {
     "basalt": dict(k=0.70, bond=30, advance_cap=120, deadline=90, min_trigger=1.2),
     "cinder": dict(k=0.40, bond=40, advance_cap=200, deadline=60, min_trigger=1.4),
 }
+ADVANCE_DEFAULT_RISK = 0.05  # the same default risk the keeper's policy engine assumes
 FALLBACK_VOL = 0.045  # daily volatility used when the price API is unreachable
 _vol_cache: dict = {}
 
@@ -42,8 +43,12 @@ def daily_volatility() -> tuple[float, str]:
 def price_premium(profile: dict, coverage_usdc: float, term_secs: int) -> tuple[float, str]:
     vol, src = daily_volatility()
     days = term_secs / 86_400
-    premium = coverage_usdc * vol * math.sqrt(days) * profile["k"] + profile["advance_cap"] * 0.01
-    return max(0.25, round(premium, 2)), f"daily vol {vol * 100:.1f}% ({src})"
+    # Two parts: the chance a rescue is needed (volatility over the term, scaled by the guardian's
+    # appetite k) and the expected loss on the advance if the owner never repays it.
+    risk_part = coverage_usdc * vol * math.sqrt(days) * profile["k"]
+    advance_part = profile["advance_cap"] * ADVANCE_DEFAULT_RISK
+    premium = risk_part + advance_part
+    return max(0.25, round(premium, 2)), f"daily vol {vol * 100:.1f}% ({src}); advance default risk {ADVANCE_DEFAULT_RISK:.0%}"
 
 
 def make_quote(*, name: str, guardian: str, contract: str, owner: str, term_secs: int,
