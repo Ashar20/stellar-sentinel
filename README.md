@@ -92,7 +92,7 @@ an explorer link for every step and saves the contract's events to `evidence/las
 Each run deploys a fresh contract. If Blend's faucet is down, the same run is saved in
 [`evidence/reference-run.txt`](evidence/reference-run.txt) and [`evidence.json`](evidence.json).
 
-Tests: `cargo test` (49 contract tests, mock pool and feed) and
+Tests: `cargo test` (55 contract tests, mock pool and feed) and
 `python3 -m unittest discover -s agent/tests` (22 agent tests, including the RFC 8032 signing vectors).
 The Rust and Python sides share test vectors for the quote's address encoding.
 
