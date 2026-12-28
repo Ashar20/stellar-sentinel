@@ -30,7 +30,7 @@ What is real and what is simulated (also in the README): the Blend position, hea
 - Verify in 2 minutes, no wallet needed: open the contract link above; open `evidence.json` in the repo (27 transactions, each with an explorer link); open the guardian ledger, which sums every contract event into guardian profit and loss.
 - Reference run: health 1.6150, then 1.2113 after the simulated price drop, then 1.5000 after the rescue (192.47 USDC repaid: 118.81 from the buffer, 73.66 advanced by the guardian, fee 1.19). Premium 5.48 USDC (volatility plus expected advance loss), bond 20, slash 10 USDC to the owner.
 - Replay it yourself: `./scripts/demo.sh` (about 10 minutes, needs Stellar CLI 30+, Rust 1.84+ with the wasm32v1-none target, curl, python3; it uses one drop from Blend's public testnet faucet and throwaway accounts).
-- 52 contract tests (`cargo test`) and 22 agent tests (`python3 -m unittest discover -s agent/tests`). MIT licensed. Testnet only, not audited.
+- 55 contract tests (`cargo test`) and 22 agent tests (`python3 -m unittest discover -s agent/tests`). MIT licensed. Testnet only, not audited.
 - Economics and what is not yet validated (no users or pilots yet): docs/market.md in the repo.
 - Blend (blend-capital) provides the lending pool, faucet and the mock price-feed wasm used for the test feed; the idea started from ETHGlobal's "Staked Sentinel" (a staked guardian protecting a borrower); the quote market, the per-borrower vaults, the policy engine and all code were written for this hackathon.
 
