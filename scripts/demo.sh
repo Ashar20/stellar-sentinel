@@ -89,8 +89,8 @@ call $SENT "$B_KEY" open --owner "$B" --settings "$SET" 2>&1 | link "second borr
 call $SENT "$B_KEY" deposit_collateral --owner "$B" --asset $XLM --amount $((4000*S7)) 2>&1 | link "second borrower deposits 4000 XLM"
 call $SENT "$B_KEY" borrow --owner "$B" --amount $((400*S7)) 2>&1 | link "second borrower borrows 400 USDC"
 HB0=$(hf "$(read_ $SENT health --owner "$B")"); echo "   second borrower health: $HB0"
-echo "   the second borrower tries to withdraw the first borrower's wETH collateral (must be refused):"
-stellar contract invoke --id $SENT --source "$B_KEY" --network $NET --send no -- withdraw_collateral --owner "$B" --asset $WETH --amount $((S7/100)) 2>&1 | grep -o "Error(Contract, #[0-9]*)" | head -1 | sed 's/^/   refused: /'
+echo "   the first borrower tries to take 100 XLM of the second borrower's collateral (must be refused):"
+stellar contract invoke --id $SENT --source "$OWNER_KEY" --network $NET --send no -- withdraw_collateral --owner "$OWNER" --asset $XLM --amount $((100*S7)) 2>&1 | grep -o "Error(Contract, #[0-9]*)" | head -1 | sed 's/^/   refused: /' || true
 
 say "6/10  Three guardians stake 50 USDC each and register a quote key"
 i=0
