@@ -44,9 +44,9 @@ buys: guardians can compete on price, and each one puts money behind showing up.
    refuse (deterministic rules, below) and records the decision on chain. A rescue repays just enough
    debt to reach the target, never more than your cap: your buffer first (the fee comes from it),
    then a capped advance from the guardian's own funds, which you owe back and repay later.
-6. **A guardian who sits out loses the bond.** Anyone can flag a position below the trigger. If it is
-   still below once the policy's deadline has passed, and a rescue was actually possible, anyone can
-   slash the bond to the owner.
+6. **A guardian who sits out loses the bond.** Anyone can flag a position below the trigger and keep
+   flagging while it stays there. If it is still below once the policy's deadline has passed, it was seen
+   unhealthy throughout, and a rescue was actually possible, anyone can slash the bond to the owner.
 
 ### The policy engine
 
@@ -137,7 +137,7 @@ Agent: [`agent/`](https://github.com/Ashar20/stellar-sentinel/tree/584d5fc20ce5a
 ## Limits
 
 - Each borrower has their own vault, so Blend liquidates borrowers separately. The vault code that Sentinel deploys is uploaded once and its hash is passed to Sentinel at deployment (it is in `evidence.json`). One thing is still shared: the guardians' stakes. A guardian that is slashed has less to back its other policies, and the contract refuses to lock more bond than a guardian has staked.
-- Known gap in slashing: `slash` checks that a flag exists and the position is unhealthy now, but not that it stayed unhealthy since the flag. If someone flags during a dip that then recovers unobserved, a later dip can be slashed with no grace period. A guardian's keeper clears this by calling `flag` while healthy (it clears the mark), but the contract does not enforce it. The owner can also withdraw their buffer while flagged.
+- Slashing is conservative on purpose, not exact. A flag only counts while someone keeps seeing the position below the trigger (at least one flag every three quarters of the guardian's deadline); a longer gap starts a new incident with a fresh deadline, and no clock runs while the guardian cannot act (daily cap or funds used up). That protects a guardian from a stale flag, but it also means a slash needs someone to keep flagging during the deadline, which the demo does. The owner cannot withdraw their buffer while a flag is running.
 - A Blend liquidation has not been run on testnet. The shared testnet pool uses its own price oracle, so the demo cannot push a position into one. The unit tests show the effect against a mock pool: one vault is liquidated, the other owner's position and health are unchanged and that owner can still be rescued. Creating a vault goes through the deployer only on testnet; the unit tests register the vault directly (a test-only step), so the deploy path is covered by the demo run, not by `cargo test`.
 - The price source is the feed fixed at deployment; a quote is signed against each owner's settings. Slash size is a fraction of the bond, not of the loan.
 - A guardian's advance is an unsecured loan to the owner until repaid. While it is owed the contract refuses the owner's `borrow`, `withdraw_collateral` and `withdraw_buffer`, but it cannot force repayment; the guardian's policy engine prices that risk, and the contract caps it at the quoted limit.
