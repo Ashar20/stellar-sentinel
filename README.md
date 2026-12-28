@@ -2,7 +2,7 @@
 
 **A guardian market that protects your Blend loan from liquidation. Buy cover from a signed quote, with the guardian's money on the line.**
 
-- Contract (testnet): [`CCCSIUPSIAN4LXK44QSMFB6PF3BNY644IMPT5BXUQ354XGAYDZPNJPC5`](https://stellar.expert/explorer/testnet/contract/CCCSIUPSIAN4LXK44QSMFB6PF3BNY644IMPT5BXUQ354XGAYDZPNJPC5)
+- Contract (testnet): [`CDXT4ZMFHAX256D5UIQKPLN2VXSVDCWCPS7DQ7GORXQR5N2OERNXWBVO`](https://stellar.expert/explorer/testnet/contract/CDXT4ZMFHAX256D5UIQKPLN2VXSVDCWCPS7DQ7GORXQR5N2OERNXWBVO)
 - Lending pool it protects: Blend testnet pool [`CCEBVDYM…HGF`](https://stellar.expert/explorer/testnet/contract/CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF)
 - Live site: [stellar-sentinel-sooty.vercel.app](https://stellar-sentinel-sooty.vercel.app) · [guardian ledger](https://stellar-sentinel-sooty.vercel.app/dashboard.html) · [pitch deck](https://stellar-sentinel-sooty.vercel.app/pitch/)
 - Run it: `./scripts/demo.sh` (one command, about 10 minutes, no wallet or secrets needed: it creates throwaway testnet accounts)
@@ -91,11 +91,12 @@ The Rust and Python sides share test vectors for the quote's address encoding.
 | Step | Result |
 |---|---|
 | Borrowed 1,000 USDC against 0.5 wETH | health 1.6150 |
-| Quotes | aurora 5.50 USDC (bond 20, advance up to 80), basalt 8.10 (bond 30, advance up to 120), cinder declined (trigger under its minimum). Cheapest bought |
+| Quotes | aurora 5.48 USDC (bond 20, advance up to 80), basalt 8.08 (bond 30, advance up to 120), cinder declined (trigger under its minimum). Cheapest bought |
 | Second borrower on the same contract: 4000 XLM, 400 USDC borrowed; tries to take the first borrower's collateral | health 3.5910; refused with `NotYours` |
+| Ledger check: the owner-by-owner ledger vs Blend's own record of the contract's position | adds up: yes |
 | Test price: wETH 4,000 → 3,000 | health 1.2113 |
-| Policy engine: act. Rescue repaid 192.49 USDC: 118.81 from the buffer, 73.68 advanced by the guardian, fee 1.19 | health 1.5000; second borrower still 3.5910 |
-| Owner repays the advance | 73.68 USDC back to the guardian |
+| Policy engine: act. Rescue repaid 192.49 USDC: 118.81 from the buffer, 73.67 advanced by the guardian, fee 1.19 | health 1.5000; second borrower still 3.5910 |
+| Owner repays the advance | 73.67 USDC back to the guardian |
 | Test price: wETH → 2,400, guardian silent, flagged, slashed after its 60 s deadline | 10 USDC of its bond to the owner |
 | Clean-up: both owners repay their remaining Blend debt (the contract refunds the excess) and withdraw their collateral | positions closed, shared pool left as found |
 

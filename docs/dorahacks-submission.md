@@ -14,9 +14,9 @@ A guardian market that protects your Blend loan from liquidation: buy cover from
 - Guardian ledger (dashboard): https://stellar-sentinel-sooty.vercel.app/dashboard.html
 - Pitch deck: https://stellar-sentinel-sooty.vercel.app/pitch/
 - Repo: https://github.com/Ashar20/stellar-sentinel
-- Contract (Stellar testnet): https://stellar.expert/explorer/testnet/contract/CCCSIUPSIAN4LXK44QSMFB6PF3BNY644IMPT5BXUQ354XGAYDZPNJPC5
-- Best single transaction (the rescue, buffer first then the guardian's own advance): https://stellar.expert/explorer/testnet/tx/b50029f95275f1c76d1c8f7d1753edc27e01ecf80a63c9d48a93e8ed0a17ed60
-- Slash of the silent guardian: https://stellar.expert/explorer/testnet/tx/b95e1293bccca967e55465f27ea418b08da70c3b7d801cb790881b91cd0392be
+- Contract (Stellar testnet): https://stellar.expert/explorer/testnet/contract/CDXT4ZMFHAX256D5UIQKPLN2VXSVDCWCPS7DQ7GORXQR5N2OERNXWBVO
+- Best single transaction (the rescue, buffer first then the guardian's own advance): https://stellar.expert/explorer/testnet/tx/c333d0b7e0135cc4bcffef02fed1b54486c93610430cfdb5b08122a8fecc70eb
+- Slash of the silent guardian: https://stellar.expert/explorer/testnet/tx/f13d3f442c1db1ecaff578cc6558ebb709bf27f5d2d00435d1769878168574a4
 - Video: none (optional)
 
 ## Description
@@ -28,7 +28,7 @@ What is real and what is simulated (also in the README): the Blend position, hea
 
 ## Additional info for judges
 - Verify in 2 minutes, no wallet needed: open the contract link above; open `evidence.json` in the repo (27 transactions, each with an explorer link); open the guardian ledger, which sums every contract event into guardian profit and loss.
-- Reference run: health 1.6150, then 1.2113 after the simulated price drop, then 1.5000 after the rescue (192.49 USDC repaid: 118.81 from the buffer, 73.68 advanced by the guardian, fee 1.19). Premium 5.50 USDC (volatility plus expected advance loss), bond 20, slash 10 USDC to the owner.
+- Reference run: health 1.6150, then 1.2113 after the simulated price drop, then 1.5000 after the rescue (192.49 USDC repaid: 118.81 from the buffer, 73.67 advanced by the guardian, fee 1.19). Premium 5.48 USDC (volatility plus expected advance loss), bond 20, slash 10 USDC to the owner.
 - Replay it yourself: `./scripts/demo.sh` (about 10 minutes, needs Stellar CLI 30+, Rust 1.84+ with the wasm32v1-none target, curl, python3; it uses one drop from Blend's public testnet faucet and throwaway accounts).
 - 50 contract tests (`cargo test`) and 22 agent tests (`python3 -m unittest discover -s agent/tests`). MIT licensed. Testnet only, not audited.
 - Independent review notes (three judge passes were run) are reflected in the README's Limits section.
