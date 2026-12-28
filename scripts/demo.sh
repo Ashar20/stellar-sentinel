@@ -49,6 +49,18 @@ GB=$(stellar keys address "$GB_KEY" 2>/dev/null); GC=$(stellar keys address "$GC
 B=$(stellar keys address "$B_KEY" 2>/dev/null)
 echo "   owner    $OWNER"; echo "   second   $B (a second borrower on the same contract)"; echo "   aurora   $GA"; echo "   basalt   $GB"; echo "   cinder   $GC"
 
+# The shared Blend testnet pool caps USDC utilisation at 95%. If other users have filled it, the borrow
+# below would be refused (Blend error 1207), so check first instead of wasting a faucet drop.
+ROOM=$(stellar contract invoke --id $POOL --source "$OWNER_KEY" --network $NET --send no -- get_reserve --asset $USDC 2>/dev/null </dev/null | tail -1 | python3 -c 'import sys,json
+try:
+    r=json.loads(sys.stdin.read()); d=r["data"]
+    print(int((0.95*int(d["b_supply"])*int(d["b_rate"])/1e12-int(d["d_supply"])*int(d["d_rate"])/1e12)/1e7))
+except Exception:
+    print(-1)')
+if [ "$ROOM" != "-1" ] && [ "$ROOM" -lt 1500 ]; then
+  echo "The shared Blend testnet pool has only $ROOM USDC of borrowing room left (this demo borrows 1400). Try again later; a saved run is in evidence/reference-run.txt."; exit 1
+fi
+
 say "3/10  Take one drop from Blend's public testnet faucet (1000 USDC, 0.5 wETH)"
 curl -s -m 30 "$FAUCET/getAssets?userId=$OWNER" > "/tmp/sentinel-faucet-$RUN.b64"
 stellar tx sign "/tmp/sentinel-faucet-$RUN.b64" --sign-with-key "$OWNER_KEY" --network $NET 2>/dev/null | stellar tx send --network $NET 2>&1 | link "faucet: Blend testnet test tokens (1000 USDC, 0.5 wETH)"
