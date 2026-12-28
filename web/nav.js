@@ -4,7 +4,7 @@
   const M=[
    {label:'Product',links:[['/#how','How it works','Five steps from deposit to slash'],['/try.html','Try the rescue math','Drag the price, press rescue'],['/pitch/','Pitch deck','Eleven slides, arrow keys']]},
    {label:'Proof',links:[['/try.html#evidence','On-chain run','Every transaction, with explorer links',0,'all'],['#','Rescue transaction','The guardian bot repays on Blend',1,'rescue'],['#','Slash transaction','An idle guardian loses stake',1,'slash']]},
-   {label:'Code',links:[[GH,'Source on GitHub','Contract, tests, demo script',1],[GH+'/blob/main/scripts/guardian_bot.py','Guardian bot','Watches health, sends the rescue',1],['/evidence.json','evidence.json','Machine-readable run record']]}
+   {label:'Code',links:[[GH,'Source on GitHub','Contract, tests, demo script',1],[GH+'/tree/main/agent','Guardian agent','Quotes, policy engine, keeper',1],['/dashboard.html','Guardian ledger','Every event, guardian profit and loss'],['/evidence.json','evidence.json','Machine-readable run record']]}
   ];
   const h=document.getElementById('site-header'); if(!h) return;
   h.className='nav';
@@ -15,7 +15,7 @@
   if(window.paint&&window.logo) logo(document.getElementById('logo'));
   fetch('/evidence.json').then(r=>r.json()).then(e=>{
     const b=e.explorer_base, f=(s,k)=>s.find(x=>x.step.includes(k)).tx;
-    const set={rescue:b+f(e.run_1_rescue.steps,'rescue'),slash:b+f(e.run_2_slash.steps,'slash'),all:'/try.html#evidence'};
+    const set={rescue:b+f(e.run_1_rescue.steps,'keeper rescue'),slash:b+f(e.run_2_slash.steps,'slash the silent'),all:'/try.html#evidence'};
     h.querySelectorAll('[data-ev]').forEach(a=>{a.href=set[a.dataset.ev]; if(a.dataset.ev!=='all'){a.target='_blank';a.rel='noopener'}});
   }).catch(()=>{});
 })();

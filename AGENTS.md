@@ -8,7 +8,7 @@ Sentinel is a Soroban contract that protects a Blend loan on Stellar testnet. To
 ./scripts/demo.sh
 ```
 
-Needs Stellar CLI 30+, Rust with the `wasm32v1-none` target, `curl` and `python3`. It builds the contract, creates two throwaway testnet accounts, takes one drop from Blend's public testnet faucet, opens a position, runs a rescue and a slash, and prints an explorer link for every step (about 3 minutes). No secrets or environment variables are needed. Unit tests: `cargo test` (26 tests). The static site in `web/` opens as plain HTML (`cd web && python3 -m http.server`).
+Needs Stellar CLI 30+, Rust with the `wasm32v1-none` target, `curl` and `python3`. It builds the contract, creates four throwaway testnet accounts (an owner and three guardians), takes one drop from Blend's public testnet faucet, opens a position, collects three signed quotes, buys the cheapest, runs a rescue with an advance and a slash, and prints an explorer link for every step (about 8 minutes). No secrets or environment variables are needed. Unit tests: `cargo test` (35 tests) and `python3 -m unittest discover -s agent/tests` (11 tests). The static site in `web/` opens as plain HTML (`cd web && python3 -m http.server`).
 
 This is a Stellar smart-contract workspace (Soroban). Each contract is a workspace member under `contracts/<name>/`. The crate is `sentinel`.
 
@@ -17,6 +17,7 @@ This is a Stellar smart-contract workspace (Soroban). Each contract is a workspa
 - `Cargo.toml` — workspace root; contract crates inherit `soroban-sdk` from here
 - `contracts/<name>/src/lib.rs` — contract implementation (`#![no_std]`)
 - `contracts/<name>/src/test.rs` — host-side unit tests
+- `agent/` — Python guardian agent (quotes, policy engine, keeper); `python3 -m agent -h`
 
 ## Build
 
@@ -49,7 +50,7 @@ A single crate: `cargo test -p <name>`.
 ```sh
 stellar contract deploy --wasm target/wasm32v1-none/release/sentinel.wasm \
   --source-account <identity> --network testnet -- \
-  --owner <G-address> --stake_token <asset contract> --min_stake 100000000 --slash_bps 2000 --grace_secs 60
+  --owner <G-address> --stake_token <asset contract> --min_stake 100000000 --slash_bps 5000 --min_deadline_secs 60
 stellar contract invoke --id <contract id> --network testnet -- -h   # generated CLI for every function
 ```
 

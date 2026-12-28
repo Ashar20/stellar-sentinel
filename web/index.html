@@ -38,23 +38,23 @@
 
 <section id="principles"><div class="wrap">
   <p class="eyebrow"><b>§ 03</b> · Three guarantees</p>
-  <h2 class="section-title">Bounded, staked, checkable.</h2>
+  <h2 class="section-title">Bounded, bonded, checkable.</h2>
   <ul class="cells c3">
-    <li class="cell"><canvas data-icon="bounded" data-tone="mint"></canvas><div class="top"><h3>Bounded</h3><span>01</span></div><p>A rescue fires only below your trigger, only up to your target, never above your cap in 24 hours, and only from the buffer you funded.</p></li>
-    <li class="cell"><canvas data-icon="staked" data-tone="sky"></canvas><div class="top"><h3>Staked</h3><span>02</span></div><p>A guardian posts a stake and accepts a hash of your exact rules. If they sit out an unhealthy position, anyone can slash part of the stake to you.</p></li>
-    <li class="cell"><canvas data-icon="checkable" data-tone="lilac"></canvas><div class="top"><h3>Checkable</h3><span>03</span></div><p>Health is computed on-chain from Blend&rsquo;s own reserve data. Every step of the reference run has a transaction you can open.</p></li>
+    <li class="cell"><canvas data-icon="bounded" data-tone="mint"></canvas><div class="top"><h3>Bounded</h3><span>01</span></div><p>A rescue fires only below your trigger, only up to your target, never above your cap in 24 hours. It spends your buffer first, then a capped advance from the guardian&rsquo;s own money.</p></li>
+    <li class="cell"><canvas data-icon="staked" data-tone="sky"></canvas><div class="top"><h3>Bonded</h3><span>02</span></div><p>You buy cover from a guardian&rsquo;s signed quote. Part of its stake is locked as a bond for your policy. If it misses its rescue deadline, anyone can slash the bond to you.</p></li>
+    <li class="cell"><canvas data-icon="checkable" data-tone="lilac"></canvas><div class="top"><h3>Checkable</h3><span>03</span></div><p>Health is computed on-chain from Blend&rsquo;s own reserve data. Every quote, payment and decision is a contract event, summed on the <a href="dashboard.html">guardian ledger</a>.</p></li>
   </ul>
 </div></section>
 
 <section id="how"><div class="wrap">
   <p class="eyebrow"><b>§ 04</b> · How it works</p>
-  <h2 class="section-title">Five steps, all on chain.</h2>
+  <h2 class="section-title">Six steps, all on chain.</h2>
   <ol class="steps">
     <li><div><b>Sentinel holds your position.</b> One contract serves one borrower. You deposit and borrow through it, so the Blend pool sees Sentinel as the borrower.</div></li>
     <li><div><b>You set the rules.</b> A trigger health factor, a target, a cap per 24 hours and a guardian fee.</div></li>
-    <li><div><b>You fund a rescue buffer</b> and pick a guardian who has staked and accepted your exact rules.</div></li>
-    <li><div><b>A rescue only fires below your trigger.</b> The guardian repays just enough to reach the target and earns the fee.</div></li>
-    <li><div><b>A guardian who sits out is slashed.</b> Anyone can flag the position and, after a grace period, slash the stake to you, but only if a rescue was possible.</div></li>
+    <li><div><b>You fund a rescue buffer</b> and ask guardians for quotes. Each quote is signed with the guardian&rsquo;s registered key and priced from recent volatility. You buy the cheapest: the premium is paid up front and the guardian&rsquo;s bond is locked.</div></li>
+    <li><div><b>A rescue only fires below your trigger.</b> The guardian&rsquo;s policy engine decides to act or refuse, logs the decision on chain, then repays just enough to reach the target: your buffer first, then its own advance, which you repay later.</div></li>
+    <li><div><b>A guardian who sits out is slashed.</b> Anyone can flag the position and, after the policy&rsquo;s deadline, slash the bond to you, but only if a rescue was possible.</div></li>
   </ol>
 </div></section>
 
@@ -83,9 +83,9 @@
   <dl class="ledger">
     <div class="stat"><dd id="n-before">1.2113</dd><dt>health after the price drop</dt></div>
     <div class="stat"><dd id="n-after">1.5000</dd><dt>health after the guardian rescue</dt></div>
-    <div class="stat"><dd id="n-repaid">192.50</dd><dt>USDC repaid from the buffer</dt></div>
+    <div class="stat"><dd id="n-repaid">192.50</dd><dt>USDC repaid (buffer plus advance)</dt></div>
     <div class="stat"><dd id="n-slash">10</dd><dt>USDC slashed from an idle guardian</dt></div>
-    <div class="stat"><dd>26</dd><dt>contract tests</dt></div>
+    <div class="stat"><dd>35</dd><dt>contract tests</dt></div>
   </dl>
   <div class="row">
     <a class="btn primary" id="l-rescue" href="try.html#evidence">Rescue transaction</a>
@@ -111,7 +111,7 @@
   <h2 class="section-title">Straight answers.</h2>
   <details><summary>Why not just repay myself?</summary><p>You can. Sentinel is for when you are not awake or not watching. It replaces your reaction time, inside limits you chose, and a guardian is paid and bonded to be on time.</p></details>
   <details><summary>Can a guardian take my money?</summary><p>A guardian can only call <code>rescue</code>, which repays your debt to Blend from the buffer you funded, only below your trigger, within your cap. The repaid amount goes to the pool, plus a fee of at most 10% you set.</p></details>
-  <details><summary>Where does the price come from?</summary><p>From the feed you configure, which the guardian reviews before accepting. In this testnet build the price drop comes from a feed we control. Pointing it at a live oracle is a settings change that we have not run.</p></details>
+  <details><summary>Where does the price come from?</summary><p>From the feed you configure, which the guardian&rsquo;s quote is signed against. In this testnet build the price drop comes from a feed we control. Pointing it at a live oracle is a settings change that we have not run.</p></details>
   <details><summary>Can several people share one Sentinel?</summary><p>No. One contract serves one borrower, because sharing one pool position would let one person borrow against another&rsquo;s collateral.</p></details>
   <details><summary>Is it audited? Is it on mainnet?</summary><p>No and no. It is a hackathon build on testnet with 26 unit tests and a reproducible demo. Treat it as a prototype.</p></details>
 </div></section>
@@ -140,8 +140,8 @@ fetch('evidence.json').then(r=>r.json()).then(e=>{
   set('n-before',r.health_after_drop); set('n-after',r.health_after_rescue);
   set('n-repaid',(+r.repaid_usdc).toFixed(2)); set('n-slash',(+s.slashed_usdc).toFixed(0));
   const tx=(steps,k)=>steps.find(x=>x.step.startsWith(k)).tx;
-  document.getElementById('l-rescue').href=b+tx(r.steps,'guardian rescue');
-  document.getElementById('l-slash').href=b+tx(s.steps,'slash');
+  document.getElementById('l-rescue').href=b+tx(r.steps,'guardian keeper rescue');
+  document.getElementById('l-slash').href=b+tx(s.steps,'slash the silent');
   document.getElementById('l-contract').href='https://stellar.expert/explorer/testnet/contract/'+e.contracts.sentinel;
 }).catch(()=>{});
 </script>

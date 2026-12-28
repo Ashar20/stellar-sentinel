@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel: guardian ledger</title>
+<link rel="stylesheet" href="site.css">
+<style>
+  main{max-width:1100px;margin:0 auto;padding:56px var(--gutter) 90px}
+  .chip.k-PolicyBought{background:var(--sky)}.chip.k-Rescued{background:var(--mint)}.chip.k-Slashed{background:var(--rose)}
+  .chip.k-Flagged{background:var(--peach)}.chip.k-Decision{background:var(--lilac)}.chip.k-AdvanceRepaid{background:var(--butter)}
+  .chip.k-PolicyEnded{background:var(--inset)}
+  td.num,th.num{text-align:right;font-family:var(--mono)}
+  .wide{overflow-x:auto}
+  .tx{font-family:var(--mono);font-size:12px}
+</style>
+</head>
+<body>
+<header id="site-header"></header>
+<main>
+  <p class="eyebrow"><b>Audit trail</b> · read from the contract's own events</p>
+  <h1>Guardian ledger</h1>
+  <p class="lede">Every policy bought, rescue, advance, flag, slash and guardian decision is an event on the Sentinel contract. This page adds them up, so anyone can see whether a guardian earned its fees and paid its costs. The data is the reference run's event log; open any row on the explorer to check it.</p>
+
+  <h2 class="section-title" style="margin-top:40px">Totals</h2>
+  <dl class="ledger" id="totals"></dl>
+
+  <h2 class="section-title" style="margin-top:48px">Guardian profit and loss</h2>
+  <div class="card wide"><table id="pnl"><thead><tr><th>Guardian</th><th class="num">Premium</th><th class="num">Fees</th><th class="num">Advanced</th><th class="num">Advance repaid</th><th class="num">Slashed</th><th class="num">Net</th></tr></thead><tbody></tbody></table>
+  <p class="note">Net = premium + fees + advance repaid − advanced − slashed, in USDC. Advanced money comes back only when the owner repays it.</p></div>
+
+  <h2 class="section-title" style="margin-top:48px">Decisions the guardian recorded</h2>
+  <div class="card wide"><table id="dec"><thead><tr><th>Decision</th><th>Reason</th></tr></thead><tbody></tbody></table></div>
+
+  <h2 class="section-title" style="margin-top:48px">Timeline</h2>
+  <div class="card wide"><table id="tl"><thead><tr><th>Time (UTC)</th><th>Event</th><th>Details</th><th>Link</th></tr></thead><tbody></tbody></table></div>
+  <p class="note" id="src"></p>
+</main>
+<script src="px.js"></script>
+<script src="nav.js"></script>
+<script>
+const u=x=>(Number(x)/1e7).toFixed(2), short=a=>a?a.slice(0,5)+'…'+a.slice(-4):'';
+const CODE={0:'wait',1:'act',2:'refuse: unprofitable',3:'refuse: unsafe',4:'refuse: cannot fund'};
+Promise.all([fetch('events.json').then(r=>r.json()),fetch('evidence.json').then(r=>r.json())]).then(([ev,evid])=>{
+  const sent=evid.contracts.sentinel, by=n=>ev.filter(e=>e.event_name===n);
+  const sum=(n,k)=>by(n).reduce((a,e)=>a+Number(e.params[k]||0),0);
+  const T=[['Policies bought',by('PolicyBought').length],['Premium paid',u(sum('PolicyBought','premium'))+' USDC'],
+    ['Rescues',by('Rescued').length],['Repaid to Blend',u(sum('Rescued','repaid'))+' USDC'],
+    ['Advanced by guardians',u(sum('Rescued','advanced'))+' USDC'],['Guardian fees',u(sum('Rescued','fee'))+' USDC'],
+    ['Slashes',by('Slashed').length],['Decisions logged',by('Decision').length]];
+  document.getElementById('totals').innerHTML=T.map(t=>`<div class="stat"><dd>${t[1]}</dd><dt>${t[0]}</dt></div>`).join('');
+  // per guardian P&L
+  const g={}, G=a=>g[a]??={prem:0,fee:0,adv:0,rep:0,slash:0};
+  by('PolicyBought').forEach(e=>G(e.params.guardian).prem+=Number(e.params.premium));
+  by('Rescued').forEach(e=>{G(e.params.guardian).fee+=Number(e.params.fee);G(e.params.guardian).adv+=Number(e.params.advanced)});
+  by('AdvanceRepaid').forEach(e=>G(e.params.guardian).rep+=Number(e.params.amount));
+  by('Slashed').forEach(e=>G(e.params.guardian).slash+=Number(e.params.amount));
+  document.querySelector('#pnl tbody').innerHTML=Object.entries(g).map(([a,x])=>{
+    const net=x.prem+x.fee+x.rep-x.adv-x.slash;
+    return `<tr><td class="mono">${short(a)}</td><td class="num">${u(x.prem)}</td><td class="num">${u(x.fee)}</td><td class="num">${u(x.adv)}</td><td class="num">${u(x.rep)}</td><td class="num">${u(x.slash)}</td><td class="num"><b>${net>=0?'+':'−'}${u(Math.abs(net))}</b></td></tr>`}).join('')||'<tr><td colspan="7">No events yet.</td></tr>';
+  document.querySelector('#dec tbody').innerHTML=by('Decision').map(e=>`<tr><td>${CODE[e.params.code]??e.params.code}</td><td>${(e.params.memo||'').replace(/</g,'&lt;')}</td></tr>`).join('')||'<tr><td colspan="2">None.</td></tr>';
+  const det=e=>{const p=e.params;switch(e.event_name){
+    case 'PolicyBought':return `${short(p.guardian)} sold cover: premium ${u(p.premium)}, bond ${u(p.bond)}, advance up to ${u(p.advance_cap)}, deadline ${p.deadline_secs}s`;
+    case 'Rescued':return `repaid ${u(p.repaid)} (advance ${u(p.advanced)}), fee ${u(p.fee)}, health ${(p.hf_before/1e7).toFixed(3)} → ${(p.hf_after/1e7).toFixed(3)}`;
+    case 'AdvanceRepaid':return `owner repaid ${u(p.amount)} to the guardian, ${u(p.still_owed)} still owed`;
+    case 'Flagged':return `health ${(p.hf/1e7).toFixed(3)}, slashable after the deadline`;
+    case 'Slashed':return `${short(p.guardian)} lost ${u(p.amount)} of its bond to the owner`;
+    case 'PolicyEnded':return `${short(p.guardian)}'s policy ended, bond unlocked`;
+    case 'Decision':return `${CODE[p.code]??p.code}`;default:return ''}};
+  const STEP={PolicyBought:'owner buys',Rescued:'guardian keeper rescue',AdvanceRepaid:'owner repays',Flagged:'flag unhealthy',Slashed:'slash the silent',PolicyEnded:'slash the silent'};
+  const all=[...evid.run_1_rescue.steps,...evid.run_2_slash.steps];
+  const tx=e=>{const k=STEP[e.event_name], st=k&&all.find(x=>x.step.startsWith(k)); return st?`<a class="tx" target="_blank" rel="noopener" href="${evid.explorer_base}${st.tx}">${st.tx.slice(0,8)}…</a>`:'<a target="_blank" rel="noopener" href="https://stellar.expert/explorer/testnet/contract/'+sent+'">contract</a>'};
+  document.querySelector('#tl tbody').innerHTML=ev.map(e=>`<tr><td class="mono">${(e.ledger_closed_at||'').replace('T',' ').replace('Z','')}</td><td><span class="chip k-${e.event_name}">${e.event_name}</span></td><td>${det(e)}</td><td>${tx(e)}</td></tr>`).join('');
+  document.getElementById('src').textContent=`${ev.length} events from contract ${sent}. Source: events.json, saved by scripts/demo.sh from the Stellar RPC.`;
+}).catch(e=>{document.querySelector('main').insertAdjacentHTML('beforeend','<p>Could not load the event log: '+e+'</p>')});
+</script>
+</body>
+</html>
