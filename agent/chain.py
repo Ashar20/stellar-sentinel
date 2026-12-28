@@ -4,6 +4,7 @@ import json
 import re
 import struct
 import subprocess
+import time
 
 NET = "testnet"
 S7 = 10_000_000
@@ -71,8 +72,13 @@ def send(contract: str, source: str, fn: str, **kw) -> str:
     args = ["--id", contract, "--source", source, "--", fn]
     for k, v in kw.items():
         args += [f"--{k}", v if isinstance(v, str) else json.dumps(v)]
-    rc, out, err = cli(args)
-    if rc != 0:
+    for attempt in range(4):
+        rc, out, err = cli(args)
+        if rc == 0:
+            break
+        if attempt < 3 and any(t in err.lower() for t in ("queue full", "try again", "timed out", "-32004", "429", "503")):
+            time.sleep(4 * (attempt + 1))
+            continue
         lines = [l for l in err.splitlines() if not _noise(l)]
         raise ChainError(lines[-1] if lines else "transaction failed")
     m = re.search(r"https://stellar\.expert\S+", out + err)

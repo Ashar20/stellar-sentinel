@@ -26,8 +26,13 @@ rec()   { local u; u=$({ grep -o 'https://stellar.expert/explorer/testnet/tx/[0-
 link()  { local out; out=$(cat); printf '%s\n' "$out" | { grep -o 'https://stellar.expert[^ ]*' || true; } | tail -1 | sed 's/^/   tx: /'; [ -n "${1:-}" ] && printf '%s\n' "$out" | rec "$1" "${2:-}"; true; }
 call()  { # call <contract> <source-key> <fn> [args...]: sends a transaction, echoes its output
   local id=$1 src=$2 out; shift 2
-  out=$(stellar contract invoke --id "$id" --source "$src" --network $NET -- "$@" 2>&1) || { echo "$out" | quiet >&2; return 1; }
-  echo "$out"
+  local n=0
+  while :; do
+    if out=$(stellar contract invoke --id "$id" --source "$src" --network $NET -- "$@" 2>&1); then echo "$out"; return 0; fi
+    n=$((n+1))
+    if [ $n -lt 4 ] && echo "$out" | grep -qiE "queue full|try again|timed out|timeout|temporar|-32004|503|429"; then sleep $((4*n)); continue; fi
+    echo "$out" | quiet >&2; return 1
+  done
 }
 read_() { stellar contract invoke --id "$1" --source "$OWNER_KEY" --network $NET --send no -- "${@:2}" 2>&1 | quiet | tail -1; }
 hf()    { python3 -c "print(f'{int(${1//\"/})/1e7:.4f}')"; }
