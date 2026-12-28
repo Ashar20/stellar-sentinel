@@ -97,3 +97,11 @@ pub struct PriceData {
 pub trait Feed {
     fn lastprice(env: Env, asset: FeedAsset) -> Option<PriceData>;
 }
+
+/// The vault Sentinel deploys for each owner (see `contracts/vault`). Only Sentinel can call it.
+#[contractclient(name = "VaultClient")]
+#[allow(dead_code)]
+pub trait Vault {
+    fn submit(env: Env, to: Address, pull: Option<(Address, i128)>, requests: Vec<Request>);
+    fn send(env: Env, token: Address, to: Address, amount: i128);
+}

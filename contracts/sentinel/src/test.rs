@@ -21,30 +21,32 @@ const S7: i128 = 10_000_000;
 enum PoolKey {
     Coll,
     Debt,
-    CollBalance,
-    DebtBalance,
+    CollBalance(Address),
+    DebtBalance(Address),
 }
 
-/// Stand-in for the Blend pool with the same read and submit surface.
-/// Rates are 1.0 so one pool token equals one underlying unit.
+/// Stand-in for the Blend pool with the same read and submit surface. It keeps one position per
+/// borrower address, like Blend does. Rates are 1.0 so one pool token equals one underlying unit.
 #[contract]
 pub struct MockPool;
+
+fn bal(env: &Env, k: &PoolKey) -> i128 {
+    env.storage().instance().get(k).unwrap_or(0)
+}
 
 #[contractimpl]
 impl MockPool {
     pub fn init(env: Env, coll: Address, debt: Address) {
         env.storage().instance().set(&PoolKey::Coll, &coll);
         env.storage().instance().set(&PoolKey::Debt, &debt);
-        env.storage().instance().set(&PoolKey::CollBalance, &0i128);
-        env.storage().instance().set(&PoolKey::DebtBalance, &0i128);
     }
 
-    /// A liquidation fill: the pool takes collateral and clears debt without the position holder acting.
-    pub fn liquidate(env: Env, coll_taken: i128, debt_cleared: i128) {
-        let c: i128 = env.storage().instance().get(&PoolKey::CollBalance).unwrap();
-        let d: i128 = env.storage().instance().get(&PoolKey::DebtBalance).unwrap();
-        env.storage().instance().set(&PoolKey::CollBalance, &(c - coll_taken));
-        env.storage().instance().set(&PoolKey::DebtBalance, &(d - debt_cleared));
+    /// A liquidation fill: the pool takes collateral and clears debt without the borrower acting.
+    pub fn liquidate(env: Env, user: Address, coll_taken: i128, debt_cleared: i128) {
+        let c = bal(&env, &PoolKey::CollBalance(user.clone()));
+        let d = bal(&env, &PoolKey::DebtBalance(user.clone()));
+        env.storage().instance().set(&PoolKey::CollBalance(user.clone()), &(c - coll_taken));
+        env.storage().instance().set(&PoolKey::DebtBalance(user), &(d - debt_cleared));
     }
 
     pub fn get_reserve_list(env: Env) -> Vec<Address> {
@@ -86,9 +88,9 @@ impl MockPool {
         }
     }
 
-    pub fn get_positions(env: Env, _address: Address) -> Positions {
-        let c: i128 = env.storage().instance().get(&PoolKey::CollBalance).unwrap();
-        let d: i128 = env.storage().instance().get(&PoolKey::DebtBalance).unwrap();
+    pub fn get_positions(env: Env, address: Address) -> Positions {
+        let c = bal(&env, &PoolKey::CollBalance(address.clone()));
+        let d = bal(&env, &PoolKey::DebtBalance(address));
         let mut collateral = Map::new(&env);
         let mut liabilities = Map::new(&env);
         if c > 0 {
@@ -111,29 +113,30 @@ impl MockPool {
         to: Address,
         requests: Vec<Request>,
     ) -> Positions {
-        spender.require_auth();
+        from.require_auth();
         let me = env.current_contract_address();
+        let ck = PoolKey::CollBalance(from.clone());
+        let dk = PoolKey::DebtBalance(from.clone());
         for r in requests.iter() {
             match r.request_type {
                 2 => {
                     TokenClient::new(&env, &r.address).transfer(&spender, &me, &r.amount);
-                    let c: i128 = env.storage().instance().get(&PoolKey::CollBalance).unwrap();
-                    env.storage().instance().set(&PoolKey::CollBalance, &(c + r.amount));
+                    env.storage().instance().set(&ck, &(bal(&env, &ck) + r.amount));
                 }
                 3 => {
+                    if bal(&env, &ck) < r.amount {
+                        panic!("not enough collateral");
+                    }
                     TokenClient::new(&env, &r.address).transfer(&me, &to, &r.amount);
-                    let c: i128 = env.storage().instance().get(&PoolKey::CollBalance).unwrap();
-                    env.storage().instance().set(&PoolKey::CollBalance, &(c - r.amount));
+                    env.storage().instance().set(&ck, &(bal(&env, &ck) - r.amount));
                 }
                 4 => {
                     TokenClient::new(&env, &r.address).transfer(&me, &to, &r.amount);
-                    let d: i128 = env.storage().instance().get(&PoolKey::DebtBalance).unwrap();
-                    env.storage().instance().set(&PoolKey::DebtBalance, &(d + r.amount));
+                    env.storage().instance().set(&dk, &(bal(&env, &dk) + r.amount));
                 }
                 5 => {
                     TokenClient::new(&env, &r.address).transfer(&spender, &me, &r.amount);
-                    let d: i128 = env.storage().instance().get(&PoolKey::DebtBalance).unwrap();
-                    env.storage().instance().set(&PoolKey::DebtBalance, &(d - r.amount));
+                    env.storage().instance().set(&dk, &(bal(&env, &dk) - r.amount));
                 }
                 _ => panic!("unsupported request"),
             }
@@ -210,7 +213,7 @@ impl<'a> Fx<'a> {
         // min bond 10, slash half the bond, quotes need a deadline of at least 60 s
         let sentinel_id = env.register(
             Sentinel,
-            (debt.clone(), 10 * S7, 5_000u32, 60u64, pool.clone(), feed.clone()),
+            (debt.clone(), 10 * S7, 5_000u32, 60u64, pool.clone(), feed.clone(), BytesN::from_array(&env, &[0u8; 32])),
         );
         let sentinel = SentinelClient::new(&env, &sentinel_id);
 
@@ -220,6 +223,8 @@ impl<'a> Fx<'a> {
         StellarAssetClient::new(&env, &debt).mint(&guardian, &(300 * S7));
         StellarAssetClient::new(&env, &debt).mint(&pool, &(1_000_000 * S7));
 
+        let v = env.register(vault::Vault, (sentinel.address.clone(), pool.clone()));
+        sentinel.test_vault(&owner, &v);
         if open {
             sentinel.open(
                 &owner,
@@ -273,6 +278,8 @@ impl<'a> Fx<'a> {
         let o = Address::generate(&self.env);
         StellarAssetClient::new(&self.env, &self.coll).mint(&o, &(10 * S7));
         StellarAssetClient::new(&self.env, &self.debt).mint(&o, &(5_000 * S7));
+        let v = self.env.register(vault::Vault, (self.sentinel.address.clone(), self.pool.clone()));
+        self.sentinel.test_vault(&o, &v);
         self.sentinel.open(&o, &self.default_settings());
         o
     }
@@ -510,7 +517,7 @@ fn bad_settings_are_rejected() {
 }
 
 #[test]
-fn each_owner_has_a_separate_position_inside_the_shared_one() {
+fn each_owner_has_a_separate_position_in_their_own_vault() {
     let fx = Fx::new();
     fx.open_position(); // owner A: 0.5 collateral, 1000 borrowed
     let b = fx.second_owner();
@@ -531,10 +538,7 @@ fn an_owner_cannot_borrow_against_someone_elses_collateral() {
     // B has deposited nothing, so any borrow leaves B unhealthy and is refused
     assert_eq!(fx.sentinel.try_borrow(&b, &(10 * S7)), Err(Ok(Error::PositionUnhealthy)));
     // and B cannot withdraw collateral that is A's
-    assert_eq!(
-        fx.sentinel.try_withdraw_collateral(&b, &fx.coll, &(S7 / 100)),
-        Err(Ok(Error::NotYours))
-    );
+    assert!(fx.sentinel.try_withdraw_collateral(&b, &fx.coll, &(S7 / 100)).is_err());
 }
 
 #[test]
@@ -1034,110 +1038,81 @@ fn the_owner_can_close_the_position_completely() {
 }
 
 
-// ------------------------------------------------ Blend liquidates the shared position
 
-impl<'a> Fx<'a> {
-    /// A: 0.5 collateral, 1000 borrowed (weaker). B: 0.5 collateral, 500 borrowed (healthier).
-    fn two_owners_one_weaker(&self) -> Address {
-        self.open_position();
-        let b = self.second_owner();
-        self.sentinel.deposit_collateral(&b, &self.coll, &(S7 / 2));
-        self.sentinel.borrow(&b, &(500 * S7));
-        b
-    }
+// ------------------------------------------------ one Blend position per owner (the factory)
 
-    fn liquidate(&self, coll_taken: i128, debt_cleared: i128) {
-        crate::test::MockPoolClient::new(&self.env, &self.pool).liquidate(&coll_taken, &debt_cleared);
-    }
-
-    fn coll_of(&self, o: &Address) -> i128 {
-        self.sentinel.position_of(o).collateral.get(0).unwrap_or(0)
-    }
-
-    fn debt_of(&self, o: &Address) -> i128 {
-        self.sentinel.position_of(o).liabilities.get(1).unwrap_or(0)
-    }
+fn pool_client<'a>(fx: &'a Fx) -> MockPoolClient<'a> {
+    MockPoolClient::new(&fx.env, &fx.pool)
 }
 
 #[test]
-fn a_liquidation_is_charged_to_the_weaker_owner_first() {
+fn every_owner_gets_their_own_vault_and_it_is_the_borrower() {
     let fx = Fx::new();
-    let b = fx.two_owners_one_weaker();
-    // Blend takes 0.2 collateral and clears 600 of the debt. The contract did not act.
-    fx.liquidate(S7 / 5, 600 * S7);
-    fx.sentinel.reconcile(&b);
-    // A is the weaker one: A's collateral pays, A's debt is cleared. B is untouched.
-    assert_eq!(fx.coll_of(&fx.owner), S7 / 2 - S7 / 5);
-    assert_eq!(fx.debt_of(&fx.owner), 400 * S7);
-    assert_eq!(fx.coll_of(&b), S7 / 2);
-    assert_eq!(fx.debt_of(&b), 500 * S7);
+    fx.open_position();
+    let b = fx.second_owner();
+    fx.sentinel.deposit_collateral(&b, &fx.coll, &(S7 / 4));
+    fx.sentinel.borrow(&b, &(500 * S7));
+    let (va, vb) = (fx.sentinel.vault(&fx.owner).unwrap(), fx.sentinel.vault(&b).unwrap());
+    assert!(va != vb && va != fx.sentinel.address);
+    // Blend itself holds a separate position under each vault, and none under Sentinel
+    let (pa, pb) = (pool_client(&fx).get_positions(&va), pool_client(&fx).get_positions(&vb));
+    assert_eq!(pa.collateral.get(0), Some(S7 / 2));
+    assert_eq!(pa.liabilities.get(1), Some(1_000 * S7));
+    assert_eq!(pb.collateral.get(0), Some(S7 / 4));
+    assert_eq!(pb.liabilities.get(1), Some(500 * S7));
+    assert_eq!(pool_client(&fx).get_positions(&fx.sentinel.address).collateral.len(), 0);
 }
 
 #[test]
-fn a_bigger_liquidation_spills_to_the_healthier_owner_only_after_the_weaker_one_is_empty() {
+fn a_liquidation_of_one_owner_leaves_the_other_untouched() {
     let fx = Fx::new();
-    let b = fx.two_owners_one_weaker();
-    // 0.7 taken: A's 0.5 goes first, then 0.2 of B's. 1200 of debt cleared in proportion to value lost.
-    fx.liquidate(7 * S7 / 10, 1_200 * S7);
-    fx.sentinel.reconcile(&fx.owner);
-    assert_eq!(fx.coll_of(&fx.owner), 0);
-    assert_eq!(fx.coll_of(&b), 3 * S7 / 10);
-    let (da, db) = (fx.debt_of(&fx.owner), fx.debt_of(&b));
-    assert_eq!(da + db, 1_500 * S7 - 1_200 * S7, "debt still owed adds up");
-    // A lost 5/7 of the collateral value, so A is credited about 5/7 of the debt cleared
-    assert!(1_000 * S7 - da > 850 * S7 && 1_000 * S7 - da < 860 * S7, "A cleared {}", 1_000 * S7 - da);
+    fx.open_position(); // A
+    let b = fx.second_owner();
+    fx.sentinel.deposit_collateral(&b, &fx.coll, &(S7 / 2));
+    fx.sentinel.borrow(&b, &(500 * S7));
+    let (hb, pb) = (fx.sentinel.health(&b), fx.sentinel.position_of(&b));
+    // Blend liquidates A's whole position: A's vault loses everything, nobody else is involved
+    pool_client(&fx).liquidate(&fx.sentinel.vault(&fx.owner).unwrap(), &(S7 / 2), &(1_000 * S7));
+    assert_eq!(fx.sentinel.position_of(&fx.owner).collateral.len(), 0);
+    assert_eq!(fx.sentinel.health(&b), hb);
+    assert_eq!(fx.sentinel.position_of(&b), pb);
+    // B can still use their position normally
+    fx.sentinel.withdraw_collateral(&b, &fx.coll, &(S7 / 100));
 }
 
 #[test]
-fn the_ledger_always_adds_up_to_the_pool_after_a_liquidation() {
+fn a_liquidation_of_one_owner_does_not_stop_a_rescue_of_another() {
     let fx = Fx::new();
-    let b = fx.two_owners_one_weaker();
-    fx.liquidate(3 * S7 / 10, 777 * S7 + 12_345);
-    fx.sentinel.reconcile(&b);
-    let sum_c = fx.coll_of(&fx.owner) + fx.coll_of(&b);
-    let sum_d = fx.debt_of(&fx.owner) + fx.debt_of(&b);
-    let live = crate::test::MockPoolClient::new(&fx.env, &fx.pool).get_positions(&fx.sentinel.address);
-    assert_eq!(sum_c, live.collateral.get(0).unwrap_or(0));
-    assert_eq!(sum_d, live.liabilities.get(1).unwrap_or(0));
-    assert_eq!(fx.sentinel.totals().collateral.get(0).unwrap_or(0), sum_c);
-    assert_eq!(fx.sentinel.totals().liabilities.get(1).unwrap_or(0), sum_d);
+    fx.open_position(); // A
+    let b = fx.second_owner();
+    fx.sentinel.deposit_collateral(&b, &fx.coll, &(S7 / 2));
+    fx.sentinel.borrow(&b, &(1_000 * S7));
+    fx.arm_with(300 * S7, 0); // A's cover
+    pool_client(&fx).liquidate(&fx.sentinel.vault(&b).unwrap(), &(S7 / 2), &(1_000 * S7)); // B is liquidated
+    fx.set_collateral_price(3_000);
+    fx.sentinel.rescue(&fx.owner);
+    assert!(fx.sentinel.health(&fx.owner) >= 14_990_000);
 }
 
 #[test]
-fn every_call_catches_up_with_a_liquidation_first() {
+fn the_vault_holds_no_tokens_after_any_action() {
     let fx = Fx::new();
-    let b = fx.two_owners_one_weaker();
-    fx.liquidate(7 * S7 / 10, 1_200 * S7); // wipes A, takes 0.2 from B
-    // B tries to withdraw the 0.5 B used to have: B now has 0.3 and still owes debt, so this is refused
-    assert!(fx.sentinel.try_withdraw_collateral(&b, &fx.coll, &(S7 / 2)).is_err());
-    // a rescue plan for B is computed from what B really has left
-    assert_eq!(fx.coll_of(&b), 3 * S7 / 10);
-    // A, wiped out, cannot take anything out either
-    assert_eq!(
-        fx.sentinel.try_withdraw_collateral(&fx.owner, &fx.coll, &(S7 / 100)),
-        Err(Ok(Error::NotYours))
-    );
+    fx.open_position();
+    fx.sentinel.repay(&fx.owner, &(1_500 * S7)); // more than owed: the excess must come back
+    let v = fx.sentinel.vault(&fx.owner).unwrap();
+    assert_eq!(fx.bal(&v), 0);
+    assert_eq!(TokenClient::new(&fx.env, &fx.coll).balance(&v), 0);
 }
 
 #[test]
-fn no_liquidation_means_no_change() {
-    let fx = Fx::new();
-    let b = fx.two_owners_one_weaker();
-    let (ca, da, cb, db) = (fx.coll_of(&fx.owner), fx.debt_of(&fx.owner), fx.coll_of(&b), fx.debt_of(&b));
-    fx.sentinel.reconcile(&b);
-    fx.sentinel.reconcile(&fx.owner);
-    assert_eq!((ca, da, cb, db), (fx.coll_of(&fx.owner), fx.debt_of(&fx.owner), fx.coll_of(&b), fx.debt_of(&b)));
-}
-
-#[test]
-fn one_contract_serves_a_bounded_number_of_owners() {
-    let fx = Fx::new(); // one owner already
-    for _ in 0..31 {
-        fx.second_owner();
-    }
-    let extra = Address::generate(&fx.env);
-    assert_eq!(
-        fx.sentinel.try_open(&extra, &fx.default_settings()),
-        Err(Ok(Error::TooManyOwners))
-    );
+fn only_sentinel_can_drive_a_vault() {
+    let env = Env::default(); // no mocked authorisations
+    let hub = Address::generate(&env);
+    let pool = Address::generate(&env);
+    let v = env.register(vault::Vault, (hub.clone(), pool));
+    let c = vault::VaultClient::new(&env, &v);
+    let (token, to) = (Address::generate(&env), Address::generate(&env));
+    assert!(c.try_send(&token, &to, &1).is_err());
+    assert!(c.try_submit(&to, &None, &Vec::new(&env)).is_err());
+    assert_eq!(c.hub(), hub);
 }
