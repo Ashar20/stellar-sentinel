@@ -1,18 +1,21 @@
 {
   "network": "Stellar testnet",
   "contracts": {
-    "sentinel": "CDXT4ZMFHAX256D5UIQKPLN2VXSVDCWCPS7DQ7GORXQR5N2OERNXWBVO",
+    "sentinel": "CDYMHCPKCP4ADF7355NSG3XOOR3BOPNJ6UULIEUUH4BYRGKQH3S5ZWZE",
     "blend_pool": "CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF",
-    "test_price_feed": "CDGNQI7DPS5UHCFXUNH4URSCZXPOWWDEMSWAA5NJ5H752KG5IKP5LGG7"
+    "test_price_feed": "CCT3GDFQDY7H4DLNFQYNEKL46YKXIYTAULSNTICDWGXY77WII3PWDHED",
+    "vault_of_owner": "CBLKXZPDOKHTEMD5623V5O2RBOPJAX4HEECN5WDDOVDYOOVOH6NOJLBG",
+    "vault_of_second_owner": "CBB5D434IHICN3M4KPFVYFXC3WPBGBNEYGAWJZKLHIW7NYTK44E46T2I",
+    "vault_code_hash": "73e10ef0df968dc136f1351757ed941af3e36cd02af281c319b75daed0678994"
   },
   "accounts": {
-    "owner": "GDFP3BHSI76BDRBGRPGPB6PXRRV3G2PXPTWUTU33QZ3PINLML3JC26KA",
-    "second_owner": "GCX3XWPQGR7FQ2JA4CXPIQ4QGUCY6EPHWVVXIM377ZGKSEWVR422PPA3",
-    "winning_guardian": "GBWSJYFIPPSO7447W3EGN7M7YWI3RP3HE27XA7XJKPN5ZCXLDV4HIHTY"
+    "owner": "GBHX3HQ5T2FVIFRCSA3SCCR7YDVPVALLQMBF7HSODNZGHMSFZYCXOUYT",
+    "second_owner": "GCF2RJPVTOPYOGPA5NYNHENXYBVRJ5D2WDI64GNSMEBWZNT6LCD5V55V",
+    "winning_guardian": "GDCOXCL5LUX5Z5WDEOLH2BLEAUEDLVVABHZZZPBQHRHRGTOUGSSPPHGB"
   },
   "second_owner_health": {
     "before_first_rescue": "3.5910",
-    "after_first_rescue": "3.5910"
+    "after_first_rescue": "3.5911"
   },
   "run_1_rescue": {
     "health_before_drop": "1.6150",
@@ -20,92 +23,92 @@
     "health_after_rescue": "1.5000",
     "premium_usdc": "5.4800000",
     "bond_usdc": "20.0000000",
-    "repaid_usdc": "192.4867868",
-    "advanced_usdc": "73.6749057",
+    "repaid_usdc": "192.4695118",
+    "advanced_usdc": "73.6576307",
     "guardian_fee_usdc": "1.1881188",
     "steps": [
       {
         "step": "faucet: Blend testnet test tokens (1000 USDC, 0.5 wETH)",
-        "tx": "aca1fe5d96652571b6d86300b4280175903ce08ec310dc358d80c116f379ada5"
+        "tx": "49d943cd5fda4815e92c51a874eef9fc4df4ff14502935b1576d2ba4856824c1"
       },
       {
         "step": "test price feed initialised",
-        "tx": "79372ae14e69df477d606cf7d0785aeabf526bdfdf75c25e105192945f9e53d7",
+        "tx": "b71ae07dc085fa502cc505ea5b0c4f7bb0980a566ce51bb2074f54efd68bc4ce",
         "simulated": true
       },
       {
         "step": "test feed price set (wETH 4000)",
-        "tx": "516f904b642fbfe915987260b14bb6caeca8d35ef3012a2986726d93a375987a",
+        "tx": "9c7b9fc47040be5260ccdde2017b2d70451ffb2e9d6e7ea12e03a30fa1c27020",
         "simulated": true
       },
       {
         "step": "open position with rules",
-        "tx": "bb70ce7a067e519aa915d162f1006881b61ac36c88359dd3a7460ba5372893b5"
+        "tx": "958783260dab78537c5db5c241b7ab7f6eb972a25f848da9c572a1ff8a9b7909"
       },
       {
         "step": "deposit 0.5 wETH collateral into Blend via Sentinel",
-        "tx": "e303f37c08cb50f9b46ba73a9090fdfc3bbc81250a064384ba4421f28af98473"
+        "tx": "5ed8a4d0819c2ec5ea6707282104fffb4a91ee4f9cbcb73f8e2a2b88335aff68"
       },
       {
         "step": "borrow 1000 USDC from Blend via Sentinel",
-        "tx": "849f21b8a2c10d417440e56842c3c22ade7efc6362beb0b7cd44f96d9821e139"
+        "tx": "c0311fdbdb346854080852d0cd9163fd249a02ee76003157e2492f973f51794e"
       },
       {
         "step": "second borrower opens a position on the same contract",
-        "tx": "462bd45255d9057b5ddbaad8610736062fead444492269b115f4fa32e10f911e"
+        "tx": "a4567806e6eb419fcde55845850a120ecaf0c0fc434540d4da7a782e4c1c1d5c"
       },
       {
         "step": "second borrower deposits 4000 XLM",
-        "tx": "3d1bbf03b1ddf46d255cea94cbf5a56a4d6a2f1ec5baeaa86853e5838fc46097"
+        "tx": "c019a0307f0b0a1d71388ba555541a4273e43d9e86516809d4ae8f76aba3877b"
       },
       {
         "step": "second borrower borrows 400 USDC",
-        "tx": "ce50d802868831404e0cc8e01210e2c5bca714cdde544e796523bc3799a83461"
+        "tx": "36d4022eb590931a9dd76c429c52d49994f962c51f0f8908501a08fbfad8ef90"
       },
       {
         "step": "aurora stakes 50 USDC",
-        "tx": "49cc7c1cfdf6a02b9aa40442f97ea57e61acfdaced5e9d210e624a5a9ce775e1"
+        "tx": "7f67ef34da683700d858802af2038869cbaa8bb9dbea47fe62a1f5a1a9f65f8f"
       },
       {
         "step": "aurora registers its quote key",
-        "tx": "f3e3f6d9e3c1f8dbc78606f7618c6fbfbb8c518213a4463e1fbf7653737b638f"
+        "tx": "ee6a49f9284ad3350a8ba3f11fc2ed7e443abda8f221635d6c9ab427c0de3a0c"
       },
       {
         "step": "basalt stakes 50 USDC",
-        "tx": "02d9bcd12576a141a9523039af664e60e132ef90965a7ed9b82899bd7b592304"
+        "tx": "35d0eacd238f8ba3bcd43a0614203b2541d1c4a4e2fcfaef10f83a751b5f0c7a"
       },
       {
         "step": "basalt registers its quote key",
-        "tx": "475e12b760941438fc9fa24d4c57637fb0a15e549f325c1a8fde567966bbb69b"
+        "tx": "4889260e157308c30733d33e5f328838d7072ead007e66015fee8a7bd55d9f07"
       },
       {
         "step": "cinder stakes 50 USDC",
-        "tx": "b673f0e7de41c8ea1cff3257b583b0fa08a84be989992d3d89bdac04e59604c6"
+        "tx": "36189be0b6872f5b7f4bcf989a7ac300dbf4e687a6b61b97d127bed355cb103d"
       },
       {
         "step": "cinder registers its quote key",
-        "tx": "17a642708469d030dbead44c8e99db3448b099db834ef39140671ca8a19d6a71"
+        "tx": "f036ca2584db0fc031f7fff9738a3254ea75652e523b79c400d97349aae0e0fc"
       },
       {
         "step": "owner funds a 120 USDC rescue buffer",
-        "tx": "0b90785e9eb3354740216280e1ad6f057cf5b76c6d44e62947fc2759f5359f97"
+        "tx": "75d4e55b48f5502e6f059f473146d8ffbbaf1c892f69d2e518c47304255a56b6"
       },
       {
         "step": "owner buys protection from the cheapest quote",
-        "tx": "9cde6b33a05001233feb93f79651bf1d378aa1a4925362836e27b3cf73e2ec0c"
+        "tx": "e05986887358d006a094b153bf3512113f80cc22cb39c5dd9774e49793140cb8"
       },
       {
         "step": "test feed price drop (wETH 4000 -> 3000)",
-        "tx": "6ded518379f05052bfcccc0d06120c59920d5dc60495fec7bf567decca0c41ff",
+        "tx": "71837f88107343d4747c02403c57c76c192a299b78933454f3526d689f573b82",
         "simulated": true
       },
       {
         "step": "guardian keeper rescue (buffer first, then advance)",
-        "tx": "c333d0b7e0135cc4bcffef02fed1b54486c93610430cfdb5b08122a8fecc70eb"
+        "tx": "6ac88be2e964f710b370afe89407bab8a1188fa049b824ca0d4087cc526835bb"
       },
       {
         "step": "owner repays the guardian's advance",
-        "tx": "ed99036dc1db771ca5bb52220ac0c5f0eb958cdfd6ff9533bac6e1468e24ec9b"
+        "tx": "b8c9904cba65029943f8e997734685fc9700ef86c4d7539b39b376d83c67291f"
       }
     ]
   },
@@ -114,39 +117,39 @@
     "steps": [
       {
         "step": "test feed price drop (wETH -> 2400)",
-        "tx": "ece19e82070a73a6726c92f38094614b1e43ac97fc8f7576347c77ffd0987859",
+        "tx": "da4d0cbf345929a41bd3cf2020518d85b39bbe39663e602154781b8327751977",
         "simulated": true
       },
       {
         "step": "flag unhealthy position (anyone)",
-        "tx": "5db9ca308b71c75640a6f92687091fbb04287d6c828f8a79f1c16ba5dbeaae11"
+        "tx": "a411ca1b1fc41e822a9d74fce29286ae9131ae52d5bfdb1ae02b37fce9b5dd80"
       },
       {
         "step": "slash the silent guardian's bond after its deadline (anyone)",
-        "tx": "f13d3f442c1db1ecaff578cc6558ebb709bf27f5d2d00435d1769878168574a4"
+        "tx": "2a5e760a1b105e5ecb429d0c88b4c29995bf9d72b39da958046645e7549d3f84"
       },
       {
         "step": "owner repays the remaining Blend debt (excess is returned)",
-        "tx": "ebc9e8fe026822a7a48721485a6709dc4aa66b44e7feeba860b12d8bc9a802e7"
+        "tx": "d3c279011b715d3130d75e6e5961d91750d39ed792eebf7df3a4c5deda5a8a8e"
       },
       {
         "step": "owner withdraws the collateral",
-        "tx": "ea536e7296761fd937977375b4c16b2f230422f8cfe1614c679ceaeab9dea9d0"
+        "tx": "1abdb98551f0db3e2d56d51b3d6f41dc6b86501558386140d0840c2280d97dca"
       },
       {
         "step": "second borrower repays their Blend debt (excess is returned)",
-        "tx": "87a8d4f996316e0ff4ea4739bf19af4e5d8232c937146f975724c5d1c1ae88e8"
+        "tx": "b09db217230e4df3f8dba22a2bc3d3f035eb3be756d419495e7b65dfd15ee535"
       },
       {
         "step": "second borrower withdraws their XLM",
-        "tx": "041f19f575dc1d96e4d316b80be198a9551cf0423f393a056cece25af0b37655"
+        "tx": "c4fbe6216ef5868f45311d339cfcaeb9c776ceeaf73300b6b643b4b06c30852a"
       }
     ]
   },
   "decisions": [
     {
       "code": 1,
-      "memo": "act: health 1.211 < trigger 1.300; repay 192.49 (advance 73.68); fee 1.19 vs cost 3.73; refusing would risk a 10.00 slash"
+      "memo": "act: health 1.211 < trigger 1.300; repay 192.48 (advance 73.66); fee 1.19 vs cost 3.73; refusing would risk a 10.00 slash"
     }
   ],
   "transcript": "evidence/reference-run.txt",

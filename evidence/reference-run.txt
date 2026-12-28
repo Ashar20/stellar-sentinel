@@ -1,94 +1,99 @@
 
 1/10  Build the contract
-      • withdraw_collateral
+      • submit
 ✅ Build Complete
 
 
 2/10  Create four throwaway testnet accounts: an owner and three guardians
-✅ Account sentinel-owner-1798466219 funded on "Test SDF Network ; September 2015"
-✅ Account sentinel-second-1798466219 funded on "Test SDF Network ; September 2015"
-✅ Account sentinel-aurora-1798466219 funded on "Test SDF Network ; September 2015"
-✅ Account sentinel-basalt-1798466219 funded on "Test SDF Network ; September 2015"
-✅ Account sentinel-cinder-1798466219 funded on "Test SDF Network ; September 2015"
-   owner    GDFP3BHSI76BDRBGRPGPB6PXRRV3G2PXPTWUTU33QZ3PINLML3JC26KA
-   second   GCX3XWPQGR7FQ2JA4CXPIQ4QGUCY6EPHWVVXIM377ZGKSEWVR422PPA3 (a second borrower on the same contract)
-   aurora   GBWSJYFIPPSO7447W3EGN7M7YWI3RP3HE27XA7XJKPN5ZCXLDV4HIHTY
-   basalt   GBGP3R5TNMMY6O6FU5PI2BWKSCMFJ5ZLQLA6YUANGQPUMQBSGH7AGGL6
-   cinder   GBBLLTJAGZDAS7DDOVF7FBWYZNWNB5OZOLCXS474TUDU6IIUCBYMI5CY
+✅ Account sentinel-owner-1798476193 funded on "Test SDF Network ; September 2015"
+✅ Account sentinel-second-1798476193 funded on "Test SDF Network ; September 2015"
+✅ Account sentinel-aurora-1798476193 funded on "Test SDF Network ; September 2015"
+✅ Account sentinel-basalt-1798476193 funded on "Test SDF Network ; September 2015"
+✅ Account sentinel-cinder-1798476193 funded on "Test SDF Network ; September 2015"
+   owner    GBHX3HQ5T2FVIFRCSA3SCCR7YDVPVALLQMBF7HSODNZGHMSFZYCXOUYT
+   second   GCF2RJPVTOPYOGPA5NYNHENXYBVRJ5D2WDI64GNSMEBWZNT6LCD5V55V (a second borrower on the same contract)
+   aurora   GDCOXCL5LUX5Z5WDEOLH2BLEAUEDLVVABHZZZPBQHRHRGTOUGSSPPHGB
+   basalt   GAIZ22YQNPQY5XMBQ5XUURQJDRFEYCD3MTKBCXVLFHZNFZAZWU3ASMPO
+   cinder   GB2YKQ4BZDMVGFLUYVXIUAETP7BVPVZY4TWVEGZFJVDVHOEXC2MAICIO
 
 3/10  Take one drop from Blend's public testnet faucet (1000 USDC, 0.5 wETH)
-   tx: https://stellar.expert/explorer/testnet/tx/aca1fe5d96652571b6d86300b4280175903ce08ec310dc358d80c116f379ada5
+   tx: https://stellar.expert/explorer/testnet/tx/49d943cd5fda4815e92c51a874eef9fc4df4ff14502935b1576d2ba4856824c1
 
 4/10  Deploy a test price feed (SIMULATED: stands in for a market price move) and Sentinel
-   tx: https://stellar.expert/explorer/testnet/tx/79372ae14e69df477d606cf7d0785aeabf526bdfdf75c25e105192945f9e53d7
-   tx: https://stellar.expert/explorer/testnet/tx/516f904b642fbfe915987260b14bb6caeca8d35ef3012a2986726d93a375987a
-   feed     CDGNQI7DPS5UHCFXUNH4URSCZXPOWWDEMSWAA5NJ5H752KG5IKP5LGG7
-   sentinel CDXT4ZMFHAX256D5UIQKPLN2VXSVDCWCPS7DQ7GORXQR5N2OERNXWBVO
+   tx: https://stellar.expert/explorer/testnet/tx/b71ae07dc085fa502cc505ea5b0c4f7bb0980a566ce51bb2074f54efd68bc4ce
+   tx: https://stellar.expert/explorer/testnet/tx/9c7b9fc47040be5260ccdde2017b2d70451ffb2e9d6e7ea12e03a30fa1c27020
+   feed     CCT3GDFQDY7H4DLNFQYNEKL46YKXIYTAULSNTICDWGXY77WII3PWDHED
+   sentinel CDYMHCPKCP4ADF7355NSG3XOOR3BOPNJ6UULIEUUH4BYRGKQH3S5ZWZE
+   vault code 73e10ef0df968dc136f1351757ed941af3e36cd02af281c319b75daed0678994
 
 5/10  Open a REAL position in the Blend pool through Sentinel: 0.5 wETH collateral, borrow 1000 USDC
-   tx: https://stellar.expert/explorer/testnet/tx/bb70ce7a067e519aa915d162f1006881b61ac36c88359dd3a7460ba5372893b5
-   tx: https://stellar.expert/explorer/testnet/tx/e303f37c08cb50f9b46ba73a9090fdfc3bbc81250a064384ba4421f28af98473
-   tx: https://stellar.expert/explorer/testnet/tx/849f21b8a2c10d417440e56842c3c22ade7efc6362beb0b7cd44f96d9821e139
+   tx: https://stellar.expert/explorer/testnet/tx/958783260dab78537c5db5c241b7ab7f6eb972a25f848da9c572a1ff8a9b7909
+   tx: https://stellar.expert/explorer/testnet/tx/5ed8a4d0819c2ec5ea6707282104fffb4a91ee4f9cbcb73f8e2a2b88335aff68
+   tx: https://stellar.expert/explorer/testnet/tx/c0311fdbdb346854080852d0cd9163fd249a02ee76003157e2492f973f51794e
    health: 1.6150
 
-5b/10  A second borrower uses the SAME contract: 4000 XLM collateral, 400 USDC borrowed (their own position, their own rules)
-   tx: https://stellar.expert/explorer/testnet/tx/462bd45255d9057b5ddbaad8610736062fead444492269b115f4fa32e10f911e
-   tx: https://stellar.expert/explorer/testnet/tx/3d1bbf03b1ddf46d255cea94cbf5a56a4d6a2f1ec5baeaa86853e5838fc46097
-   tx: https://stellar.expert/explorer/testnet/tx/ce50d802868831404e0cc8e01210e2c5bca714cdde544e796523bc3799a83461
+5b/10  A second borrower uses the SAME Sentinel: 4000 XLM collateral, 400 USDC borrowed (their own vault, their own Blend position)
+   tx: https://stellar.expert/explorer/testnet/tx/a4567806e6eb419fcde55845850a120ecaf0c0fc434540d4da7a782e4c1c1d5c
+   tx: https://stellar.expert/explorer/testnet/tx/c019a0307f0b0a1d71388ba555541a4273e43d9e86516809d4ae8f76aba3877b
+   tx: https://stellar.expert/explorer/testnet/tx/36d4022eb590931a9dd76c429c52d49994f962c51f0f8908501a08fbfad8ef90
    second borrower health: 3.5910
-   the first borrower tries to take 100 XLM of the second borrower's collateral (must be refused):
-   refused: Error(Contract, #31)
+   first borrower's vault:  CBLKXZPDOKHTEMD5623V5O2RBOPJAX4HEECN5WDDOVDYOOVOH6NOJLBG
+   second borrower's vault: CBB5D434IHICN3M4KPFVYFXC3WPBGBNEYGAWJZKLHIW7NYTK44E46T2I
+   Blend holds for the second borrower's vault: {"collateral":{"0":"11137935374"},"liabilities":{"3":"3605740386"},"supply":{}}
+   Blend holds for Sentinel itself:             {"collateral":{},"liabilities":{},"supply":{}}
+   the first borrower tries to take 100 XLM of the second borrower's collateral (Blend refuses: that vault holds none):
+   refused: Error(Contract, #1217)
 
 6/10  Three guardians stake 50 USDC each and register a quote key
-   tx: https://stellar.expert/explorer/testnet/tx/49cc7c1cfdf6a02b9aa40442f97ea57e61acfdaced5e9d210e624a5a9ce775e1
-   tx: https://stellar.expert/explorer/testnet/tx/f3e3f6d9e3c1f8dbc78606f7618c6fbfbb8c518213a4463e1fbf7653737b638f
-   tx: https://stellar.expert/explorer/testnet/tx/02d9bcd12576a141a9523039af664e60e132ef90965a7ed9b82899bd7b592304
-   tx: https://stellar.expert/explorer/testnet/tx/475e12b760941438fc9fa24d4c57637fb0a15e549f325c1a8fde567966bbb69b
-   tx: https://stellar.expert/explorer/testnet/tx/b673f0e7de41c8ea1cff3257b583b0fa08a84be989992d3d89bdac04e59604c6
-   tx: https://stellar.expert/explorer/testnet/tx/17a642708469d030dbead44c8e99db3448b099db834ef39140671ca8a19d6a71
-   tx: https://stellar.expert/explorer/testnet/tx/0b90785e9eb3354740216280e1ad6f057cf5b76c6d44e62947fc2759f5359f97
+   tx: https://stellar.expert/explorer/testnet/tx/7f67ef34da683700d858802af2038869cbaa8bb9dbea47fe62a1f5a1a9f65f8f
+   tx: https://stellar.expert/explorer/testnet/tx/ee6a49f9284ad3350a8ba3f11fc2ed7e443abda8f221635d6c9ab427c0de3a0c
+   tx: https://stellar.expert/explorer/testnet/tx/35d0eacd238f8ba3bcd43a0614203b2541d1c4a4e2fcfaef10f83a751b5f0c7a
+   tx: https://stellar.expert/explorer/testnet/tx/4889260e157308c30733d33e5f328838d7072ead007e66015fee8a7bd55d9f07
+   tx: https://stellar.expert/explorer/testnet/tx/36189be0b6872f5b7f4bcf989a7ac300dbf4e687a6b61b97d127bed355cb103d
+   tx: https://stellar.expert/explorer/testnet/tx/f036ca2584db0fc031f7fff9738a3254ea75652e523b79c400d97349aae0e0fc
+   tx: https://stellar.expert/explorer/testnet/tx/75d4e55b48f5502e6f059f473146d8ffbbaf1c892f69d2e518c47304255a56b6
 
 7/10  The owner asks all three for a quote and buys the cheapest (premium paid, bond locked)
    guardian        premium   bond  advance  deadline  note
-   GBWSJY…IHTY       5.48     20       80       60s  daily vol 2.9% (CoinGecko 14-day ETH); advance default risk 5%
-   GBGP3R…GGL6       8.08     30      120       90s  daily vol 2.9% (CoinGecko 14-day ETH); advance default risk 5%
-   GBBLLT…         declined: trigger 1.30 is below my minimum 1.40
-   buying from GBWSJY…IHTY for 5.48 USDC
-      tx: https://stellar.expert/explorer/testnet/tx/9cde6b33a05001233feb93f79651bf1d378aa1a4925362836e27b3cf73e2ec0c
-   policy guardian: GBWSJYFIPPSO7447W3EGN7M7YWI3RP3HE27XA7XJKPN5ZCXLDV4HIHTY
+   GDCOXC…PHGB       5.48     20       80       60s  daily vol 2.9% (CoinGecko 14-day ETH); advance default risk 5%
+   GAIZ22…SMPO       8.07     30      120       90s  daily vol 2.9% (CoinGecko 14-day ETH); advance default risk 5%
+   GB2YKQ…         declined: trigger 1.30 is below my minimum 1.40
+   buying from GDCOXC…PHGB for 5.48 USDC
+      tx: https://stellar.expert/explorer/testnet/tx/e05986887358d006a094b153bf3512113f80cc22cb39c5dd9774e49793140cb8
+   policy guardian: GDCOXCL5LUX5Z5WDEOLH2BLEAUEDLVVABHZZZPBQHRHRGTOUGSSPPHGB
 
 8/10  wETH falls 4000 -> 3000; the guardian's keeper checks its policy engine and rescues (buffer first, then its own money)
-   tx: https://stellar.expert/explorer/testnet/tx/6ded518379f05052bfcccc0d06120c59920d5dc60495fec7bf567decca0c41ff
+   tx: https://stellar.expert/explorer/testnet/tx/71837f88107343d4747c02403c57c76c192a299b78933454f3526d689f573b82
    health after drop: 1.2113
-   health 1.2113 (trigger 1.3000) -> act: health 1.211 < trigger 1.300; repay 192.49 (advance 73.68); fee 1.19 vs cost 3.73; refusing would risk a 10.00 slash
-   rescue sent https://stellar.expert/explorer/testnet/tx/c333d0b7e0135cc4bcffef02fed1b54486c93610430cfdb5b08122a8fecc70eb
+   health 1.2113 (trigger 1.3000) -> act: health 1.211 < trigger 1.300; repay 192.48 (advance 73.66); fee 1.19 vs cost 3.73; refusing would risk a 10.00 slash
+   rescue sent https://stellar.expert/explorer/testnet/tx/6ac88be2e964f710b370afe89407bab8a1188fa049b824ca0d4087cc526835bb
    health after rescue: 1.5000
-   second borrower health after the first one's rescue: 3.5910 (was 3.5910)
-   ledger check: the contract's owner-by-owner ledger adds up to what Blend holds for it: yes
-   advance the owner now owes the guardian: 73.6749057 USDC
-   tx: https://stellar.expert/explorer/testnet/tx/ed99036dc1db771ca5bb52220ac0c5f0eb958cdfd6ff9533bac6e1468e24ec9b
+   second borrower health after the first one's rescue: 3.5911 (was 3.5910)
+   Blend's own record for the second borrower's vault is unchanged by the rescue: {"collateral":{"0":"11137935374"},"liabilities":{"3":"3605740386"},"supply":{}}
+   advance the owner now owes the guardian: 73.6576307 USDC
+   tx: https://stellar.expert/explorer/testnet/tx/b8c9904cba65029943f8e997734685fc9700ef86c4d7539b39b376d83c67291f
 
 9/10  wETH falls to 2400 and the guardian goes silent: anyone flags, then slashes after the 60 s deadline
-   tx: https://stellar.expert/explorer/testnet/tx/ece19e82070a73a6726c92f38094614b1e43ac97fc8f7576347c77ffd0987859
-   tx: https://stellar.expert/explorer/testnet/tx/5db9ca308b71c75640a6f92687091fbb04287d6c828f8a79f1c16ba5dbeaae11
+   tx: https://stellar.expert/explorer/testnet/tx/da4d0cbf345929a41bd3cf2020518d85b39bbe39663e602154781b8327751977
+   tx: https://stellar.expert/explorer/testnet/tx/a411ca1b1fc41e822a9d74fce29286ae9131ae52d5bfdb1ae02b37fce9b5dd80
    waiting 65s for the guardian's deadline...
-   tx: https://stellar.expert/explorer/testnet/tx/f13d3f442c1db1ecaff578cc6558ebb709bf27f5d2d00435d1769878168574a4
+   tx: https://stellar.expert/explorer/testnet/tx/2a5e760a1b105e5ecb429d0c88b4c29995bf9d72b39da958046645e7549d3f84
    guardian stake left: 40.0 USDC
 
 Clean up: the owner repays the remaining debt and takes the collateral back, so the shared pool is left as it was found
-   tx: https://stellar.expert/explorer/testnet/tx/ebc9e8fe026822a7a48721485a6709dc4aa66b44e7feeba860b12d8bc9a802e7
-   tx: https://stellar.expert/explorer/testnet/tx/ea536e7296761fd937977375b4c16b2f230422f8cfe1614c679ceaeab9dea9d0
-   tx: https://stellar.expert/explorer/testnet/tx/87a8d4f996316e0ff4ea4739bf19af4e5d8232c937146f975724c5d1c1ae88e8
-   tx: https://stellar.expert/explorer/testnet/tx/041f19f575dc1d96e4d316b80be198a9551cf0423f393a056cece25af0b37655
+   tx: https://stellar.expert/explorer/testnet/tx/d3c279011b715d3130d75e6e5961d91750d39ed792eebf7df3a4c5deda5a8a8e
+   tx: https://stellar.expert/explorer/testnet/tx/1abdb98551f0db3e2d56d51b3d6f41dc6b86501558386140d0840c2280d97dca
+   tx: https://stellar.expert/explorer/testnet/tx/b09db217230e4df3f8dba22a2bc3d3f035eb3be756d419495e7b65dfd15ee535
+   tx: https://stellar.expert/explorer/testnet/tx/c4fbe6216ef5868f45311d339cfcaeb9c776ceeaf73300b6b643b4b06c30852a
 
 10/10  Done. Save the on-chain log and the run record
    7 contract events saved to evidence/last-events.json
    run record saved to evidence/last-run.json
    copied to web/events.json, web/evidence.json and evidence.json
-   Sentinel contract: https://stellar.expert/explorer/testnet/contract/CDXT4ZMFHAX256D5UIQKPLN2VXSVDCWCPS7DQ7GORXQR5N2OERNXWBVO
+   Sentinel contract: https://stellar.expert/explorer/testnet/contract/CDYMHCPKCP4ADF7355NSG3XOOR3BOPNJ6UULIEUUH4BYRGKQH3S5ZWZE
    Blend pool:        https://stellar.expert/explorer/testnet/contract/CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF
-   Keeper ledger:     {"rescues":1,"refused":0,"fees_earned":1.1881,"advances_made":73.6777}
-./scripts/demo.sh: line 19: 22035 Terminated: 15          $AG serve --profile $N --guardian-key "$K" --seed-file /tmp/sentinel-$RUN-$N.seed --contract $SENT --port $((8800+i)) > /dev/null 2>&1
-./scripts/demo.sh: line 19: 22076 Terminated: 15          $AG serve --profile $N --guardian-key "$K" --seed-file /tmp/sentinel-$RUN-$N.seed --contract $SENT --port $((8800+i)) > /dev/null 2>&1
-./scripts/demo.sh: line 19: 22114 Terminated: 15          $AG serve --profile $N --guardian-key "$K" --seed-file /tmp/sentinel-$RUN-$N.seed --contract $SENT --port $((8800+i)) > /dev/null 2>&1
+   Keeper ledger:     {"rescues":1,"refused":0,"fees_earned":1.1881,"advances_made":73.6641}
+./scripts/demo.sh: line 19: 26152 Terminated: 15          $AG serve --profile $N --guardian-key "$K" --seed-file /tmp/sentinel-$RUN-$N.seed --contract $SENT --port $((8800+i)) > /dev/null 2>&1
+./scripts/demo.sh: line 19: 26205 Terminated: 15          $AG serve --profile $N --guardian-key "$K" --seed-file /tmp/sentinel-$RUN-$N.seed --contract $SENT --port $((8800+i)) > /dev/null 2>&1
+./scripts/demo.sh: line 19: 26264 Terminated: 15          $AG serve --profile $N --guardian-key "$K" --seed-file /tmp/sentinel-$RUN-$N.seed --contract $SENT --port $((8800+i)) > /dev/null 2>&1
 exit 0

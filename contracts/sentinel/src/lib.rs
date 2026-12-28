@@ -15,23 +15,20 @@ mod blend;
 mod test;
 
 use blend::{
-    FeedAsset, FeedClient, PoolClient, Request, REQUEST_BORROW, REQUEST_REPAY,
+    FeedAsset, FeedClient, PoolClient, Positions, Request, VaultClient, REQUEST_BORROW, REQUEST_REPAY,
     REQUEST_SUPPLY_COLLATERAL, REQUEST_WITHDRAW_COLLATERAL,
 };
 use soroban_sdk::{
-    auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     contract, contracterror, contractevent, contractimpl, contracttype,
     token::TokenClient,
     vec,
     xdr::ToXdr,
-    Address, Bytes, BytesN, Env, IntoVal, Map, String, Symbol, Vec,
+    Address, Bytes, BytesN, Env, IntoVal, String, Symbol, Vec,
 };
 
 const SCALAR_7: i128 = 10_000_000;
 const SCALAR_12: i128 = 1_000_000_000_000;
 const BPS: i128 = 10_000;
-/// Owners one contract serves. The ledger is brought in line with the pool by walking them, so it is bounded.
-const MAX_OWNERS: u32 = 32;
 const DAY: u64 = 86_400;
 const TTL_THRESHOLD: u32 = 100_000;
 const TTL_BUMP: u32 = 500_000;
@@ -70,10 +67,6 @@ pub enum Error {
     AdvanceOutstanding = 28,
     NotYourPolicy = 29,
     MemoTooLong = 30,
-    /// The request would take more than this owner has in the shared position.
-    NotYours = 31,
-    /// This contract already serves the most owners it can keep in step with the pool.
-    TooManyOwners = 32,
 }
 
 /// Rules the owner sets for their position.
@@ -169,25 +162,15 @@ pub struct Config {
     /// (all owners share one Blend position held by this contract).
     pub pool: Address,
     pub feed: Address,
-}
-
-/// What one owner holds inside the contract's shared Blend position, in pool tokens by reserve index.
-/// Health, rescues and limits are computed from this, never from the shared total.
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct OwnerPos {
-    pub collateral: Map<u32, i128>,
-    pub liabilities: Map<u32, i128>,
+    /// Code of the vault contract that Sentinel deploys, one per owner.
+    pub vault_wasm: BytesN<32>,
 }
 
 #[contracttype]
 enum Key {
     Config,
-    Pos(Address),
-    /// Sum of every owner's tallies: what the pool should hold for this contract.
-    Total,
-    /// Every owner that has opened, in order.
-    Owners,
+    /// The vault that holds this owner's Blend position.
+    Vault(Address),
     Settings(Address),
     State(Address),
     Policy(Address),
@@ -239,15 +222,6 @@ pub struct Slashed {
     pub amount: i128,
 }
 
-/// Blend changed the shared position without us (a liquidation): the ledger was brought back in line.
-#[contractevent]
-pub struct Reconciled {
-    /// Reserves where collateral was taken from owners.
-    pub collateral_reserves: u32,
-    /// Reserves where debt was cleared for owners.
-    pub debt_reserves: u32,
-}
-
 #[contractevent]
 pub struct Flagged {
     #[topic]
@@ -290,6 +264,7 @@ impl Sentinel {
         min_deadline_secs: u64,
         pool: Address,
         feed: Address,
+        vault_wasm: BytesN<32>,
     ) {
         env.storage().instance().set(
             &Key::Config,
@@ -300,6 +275,7 @@ impl Sentinel {
                 min_deadline_secs,
                 pool,
                 feed,
+                vault_wasm,
             },
         );
     }
@@ -325,12 +301,10 @@ impl Sentinel {
         {
             return Err(Error::BadSettings);
         }
-        let mut owners = load_owners(&env);
-        if owners.len() >= MAX_OWNERS {
-            return Err(Error::TooManyOwners);
-        }
-        owners.push_back(owner.clone());
-        save_owners(&env, &owners);
+        // this owner's own Blend position: a vault that only this contract can drive
+        let vault = deploy_vault(&env, &cfg, &owner);
+        env.storage().persistent().set(&Key::Vault(owner.clone()), &vault);
+        env.storage().persistent().extend_ttl(&Key::Vault(owner.clone()), TTL_THRESHOLD, TTL_BUMP);
         save_settings(&env, &owner, &settings);
         save_state(
             &env,
@@ -356,13 +330,13 @@ impl Sentinel {
         amount: i128,
     ) -> Result<(), Error> {
         owner.require_auth();
-        let s = require_settings(&env, &owner)?;
+        require_settings(&env, &owner)?;
         if amount <= 0 {
             return Err(Error::BadAmount);
         }
-        let me = env.current_contract_address();
-        TokenClient::new(&env, &asset).transfer(&owner, &me, &amount);
-        submit_tracked(&env, &s, &owner, &me, Some(((&asset).clone(), amount)), vec![
+        let vault = vault_of(&env, &owner);
+        TokenClient::new(&env, &asset).transfer(&owner, &vault, &amount);
+        via_vault(&env, &owner, &vault, Some(((&asset).clone(), amount)), vec![
                 &env,
                 Request {
                     address: asset,
@@ -386,7 +360,7 @@ impl Sentinel {
         if amount <= 0 {
             return Err(Error::BadAmount);
         }
-        submit_tracked(&env, &s, &owner, &owner, None, vec![
+        via_vault(&env, &owner, &owner, None, vec![
                 &env,
                 Request {
                     address: s.debt_asset.clone(),
@@ -575,20 +549,20 @@ impl Sentinel {
         if amount <= 0 {
             return Err(Error::BadAmount);
         }
-        let me = env.current_contract_address();
+        let vault = vault_of(&env, &owner);
         let token = TokenClient::new(&env, &s.debt_asset);
         // Pull exactly what the owner asked for (their signature covers this amount), repay no more
         // than the debt, which grows every ledger, and hand any excess straight back.
-        token.transfer(&owner, &me, &amount);
+        token.transfer(&owner, &vault, &amount);
         let pay = amount.min(owed_debt(&env, &s, &owner));
         if pay <= 0 {
             return Err(Error::NothingToRepay);
         }
         if amount > pay {
-            token.transfer(&me, &owner, &(amount - pay));
+            VaultClient::new(&env, &vault).send(&s.debt_asset, &owner, &(amount - pay));
         }
         let amount = pay;
-        submit_tracked(&env, &s, &owner, &owner, Some(((&s.debt_asset).clone(), amount)), vec![
+        via_vault(&env, &owner, &owner, Some(((&s.debt_asset).clone(), amount)), vec![
                 &env,
                 Request {
                     address: s.debt_asset.clone(),
@@ -616,7 +590,7 @@ impl Sentinel {
         if amount <= 0 {
             return Err(Error::BadAmount);
         }
-        submit_tracked(&env, &s, &owner, &owner, None, vec![
+        via_vault(&env, &owner, &owner, None, vec![
                 &env,
                 Request {
                     address: asset,
@@ -705,7 +679,10 @@ impl Sentinel {
             // exact amount depends on interest accrued by the ledger the transaction lands in.
             token.transfer_from(&me, &guardian, &me, &advance);
         }
-        submit_tracked(&env, &s, &owner, &me, Some(((&s.debt_asset).clone(), total)), vec![
+        // the repayment is paid out of this contract's funds (buffer plus advance) into the owner's vault
+        let vault = vault_of(&env, &owner);
+        token.transfer(&me, &vault, &total);
+        via_vault(&env, &owner, &vault, Some(((&s.debt_asset).clone(), total)), vec![
                 &env,
                 Request {
                     address: s.debt_asset.clone(),
@@ -837,22 +814,20 @@ impl Sentinel {
     // ---------------------------------------------------------------- views
 
     /// Health factor scaled by 1e7 (1.5 = 15_000_000), using the owner's price feed.
-    /// Anyone: bring the ledger in line with the pool. Every other call that reads a position
-    /// does this first, so this only matters if you want to see the effect of a liquidation now.
-    pub fn reconcile(env: Env, owner: Address) -> Result<(), Error> {
-        require_settings(&env, &owner)?;
-        Ok(())
+    #[cfg(test)]
+    pub fn test_vault(env: Env, owner: Address, vault: Address) {
+        env.storage().persistent().set(&Key::Vault(owner), &vault);
     }
 
-    /// What this owner holds inside the shared position (after bringing the ledger in line).
-    pub fn position_of(env: Env, owner: Address) -> Result<OwnerPos, Error> {
-        require_settings(&env, &owner)?;
-        Ok(load_pos(&env, &owner))
+    /// The vault that holds this owner's Blend position (the borrower Blend sees).
+    pub fn vault(env: Env, owner: Address) -> Option<Address> {
+        env.storage().persistent().get(&Key::Vault(owner))
     }
 
-    /// What the ledger says the pool holds for this contract (the sum of all owners).
-    pub fn totals(env: Env) -> OwnerPos {
-        load_total(&env)
+    /// This owner's position in Blend.
+    pub fn position_of(env: Env, owner: Address) -> Result<Positions, Error> {
+        let s = require_settings(&env, &owner)?;
+        Ok(load_pos(&env, &s, &owner))
     }
 
     pub fn health(env: Env, owner: Address) -> Result<i128, Error> {
@@ -914,10 +889,10 @@ impl Sentinel {
 
 /// (effective collateral, effective liabilities) in the feed's price scale.
 fn effective_values(env: &Env, s: &Settings, owner: &Address) -> Result<(i128, i128), Error> {
-    values_of(env, s, &load_pos(env, owner))
+    values_of(env, s, &load_pos(env, s, owner))
 }
 
-fn values_of(env: &Env, s: &Settings, positions: &OwnerPos) -> Result<(i128, i128), Error> {
+fn values_of(env: &Env, s: &Settings, positions: &Positions) -> Result<(i128, i128), Error> {
     let pool = PoolClient::new(env, &s.pool);
     let list = pool.get_reserve_list();
 
@@ -1012,7 +987,7 @@ fn rescue_capacity(env: &Env, s: &Settings, owner: &Address, st: &State, p: &Pol
 /// Debt currently owed to the pool in the debt asset, in asset units.
 fn owed_debt(env: &Env, s: &Settings, owner: &Address) -> i128 {
     let pool = PoolClient::new(env, &s.pool);
-    let positions = load_pos(env, owner);
+    let positions = load_pos(env, s, owner);
     let list = pool.get_reserve_list();
     let reserve = pool.get_reserve(&s.debt_asset);
     let mut owed = 0i128;
@@ -1052,21 +1027,6 @@ fn price_of(env: &Env, feed: &Address, asset: &Address, max_age: u64) -> Result<
 }
 
 /// Pre-authorize the pool's inner `transfer(from = this contract)` call.
-fn authorize_transfer(env: &Env, token: &Address, to: &Address, amount: i128) {
-    let me = env.current_contract_address();
-    env.authorize_as_current_contract(vec![
-        env,
-        InvokerContractAuthEntry::Contract(SubContractInvocation {
-            context: ContractContext {
-                contract: token.clone(),
-                fn_name: Symbol::new(env, "transfer"),
-                args: (me, to.clone(), amount).into_val(env),
-            },
-            sub_invocations: vec![env],
-        }),
-    ]);
-}
-
 fn hash_settings(env: &Env, s: &Settings) -> BytesN<32> {
     env.crypto().sha256(&s.clone().to_xdr(env)).to_bytes()
 }
@@ -1077,10 +1037,7 @@ fn config(env: &Env) -> Config {
 }
 
 fn require_settings(env: &Env, owner: &Address) -> Result<Settings, Error> {
-    let s = load_settings(env, owner).ok_or(Error::NotOpen)?;
-    // Blend may have liquidated the shared position since the last call. Make the ledger match first.
-    sync(env, &s);
-    Ok(s)
+    load_settings(env, owner).ok_or(Error::NotOpen)
 }
 
 fn load_settings(env: &Env, owner: &Address) -> Option<Settings> {
@@ -1198,246 +1155,46 @@ fn set_stake(env: &Env, guardian: &Address, amount: i128) {
     env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
 }
 
-fn load_pos(env: &Env, owner: &Address) -> OwnerPos {
-    let key = Key::Pos(owner.clone());
-    match env.storage().persistent().get(&key) {
-        Some(p) => {
-            env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
-            p
-        }
-        None => OwnerPos {
-            collateral: Map::new(env),
-            liabilities: Map::new(env),
-        },
-    }
+/// This owner's position in Blend, read straight from the pool (their vault is the borrower).
+fn load_pos(env: &Env, s: &Settings, owner: &Address) -> Positions {
+    PoolClient::new(env, &s.pool).get_positions(&vault_of(env, owner))
 }
 
-fn save_pos(env: &Env, owner: &Address, p: &OwnerPos) {
-    let key = Key::Pos(owner.clone());
-    env.storage().persistent().set(&key, p);
+fn vault_of(env: &Env, owner: &Address) -> Address {
+    let key = Key::Vault(owner.clone());
+    let v: Address = env
+        .storage()
+        .persistent()
+        .get(&key)
+        .unwrap_or_else(|| soroban_sdk::panic_with_error!(env, Error::NotOpen));
     env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
+    v
 }
 
-fn bump(env: &Env, own: &mut Map<u32, i128>, idx: u32, delta: i128) {
-    if delta == 0 {
-        return;
-    }
-    let v = own.get(idx).unwrap_or(0) + delta;
-    if v < 0 {
-        // someone tried to take collateral or repay debt that belongs to another owner
-        soroban_sdk::panic_with_error!(env, Error::NotYours);
-    }
-    if v == 0 {
-        own.remove(idx);
-    } else {
-        own.set(idx, v);
-    }
+/// Deploy this owner's vault. The address is fixed by the owner, so there is one per owner.
+#[cfg(not(test))]
+#[allow(deprecated)]
+fn deploy_vault(env: &Env, cfg: &Config, owner: &Address) -> Address {
+    let salt: BytesN<32> = env.crypto().sha256(&owner.clone().to_xdr(env)).into();
+    env.deployer()
+        .with_current_contract(salt)
+        .deploy_v2(cfg.vault_wasm.clone(), (env.current_contract_address(), cfg.pool.clone()))
 }
 
-/// Add to `own` whatever changed between two snapshots of the shared position.
-fn apply_delta(env: &Env, own: &mut Map<u32, i128>, before: &Map<u32, i128>, after: &Map<u32, i128>) {
-    for (idx, a) in after.iter() {
-        bump(env, own, idx, a - before.get(idx).unwrap_or(0));
-    }
-    for (idx, b) in before.iter() {
-        if !after.contains_key(idx) {
-            bump(env, own, idx, -b);
-        }
-    }
+/// Unit tests cannot create contract addresses inside a contract call, so the test registers the
+/// vault natively first (`test_vault`) and `open` picks it up. The wasm path is exercised on testnet.
+#[cfg(test)]
+fn deploy_vault(env: &Env, _cfg: &Config, owner: &Address) -> Address {
+    env.storage().persistent().get(&Key::Vault(owner.clone())).expect("register a test vault first")
 }
 
-/// Send requests to Blend on behalf of the shared position and credit the change to `owner` only.
-/// The pool reports the whole position, so the owner's share is the difference it makes.
-fn submit_tracked(
+/// Send requests to Blend as this owner's vault. `pull` is a token the pool will take from the vault.
+fn via_vault(
     env: &Env,
-    s: &Settings,
     owner: &Address,
     to: &Address,
     pull: Option<(Address, i128)>,
     requests: Vec<Request>,
 ) {
-    let me = env.current_contract_address();
-    let pool = PoolClient::new(env, &s.pool);
-    let before = pool.get_positions(&me);
-    if let Some((asset, amount)) = pull {
-        // Pre-authorise the pool's transfer of `asset` out of this contract (right before the call).
-        authorize_transfer(env, &asset, &s.pool, amount);
-    }
-    let after = pool.submit(&me, &me, to, &requests);
-    let mut own = load_pos(env, owner);
-    apply_delta(env, &mut own.collateral, &before.collateral, &after.collateral);
-    apply_delta(env, &mut own.liabilities, &before.liabilities, &after.liabilities);
-    save_pos(env, owner, &own);
-    let mut tot = load_total(env);
-    apply_delta(env, &mut tot.collateral, &before.collateral, &after.collateral);
-    apply_delta(env, &mut tot.liabilities, &before.liabilities, &after.liabilities);
-    save_total(env, &tot);
-}
-
-// ------------------------------------------------------- keeping the ledger true to the pool
-
-fn load_owners(env: &Env) -> Vec<Address> {
-    env.storage().persistent().get(&Key::Owners).unwrap_or(Vec::new(env))
-}
-
-fn save_owners(env: &Env, owners: &Vec<Address>) {
-    env.storage().persistent().set(&Key::Owners, owners);
-    env.storage().persistent().extend_ttl(&Key::Owners, TTL_THRESHOLD, TTL_BUMP);
-}
-
-fn load_total(env: &Env) -> OwnerPos {
-    let empty = OwnerPos {
-        collateral: Map::new(env),
-        liabilities: Map::new(env),
-    };
-    let t = env.storage().persistent().get(&Key::Total).unwrap_or(empty);
-    if env.storage().persistent().has(&Key::Total) {
-        env.storage().persistent().extend_ttl(&Key::Total, TTL_THRESHOLD, TTL_BUMP);
-    }
-    t
-}
-
-fn save_total(env: &Env, t: &OwnerPos) {
-    env.storage().persistent().set(&Key::Total, t);
-    env.storage().persistent().extend_ttl(&Key::Total, TTL_THRESHOLD, TTL_BUMP);
-}
-
-/// Value (in the feed's scale, no risk factors) of `amount` pool tokens of the reserve at `idx`.
-/// If a price is missing the raw amount stands in, so ordering and shares still work.
-fn raw_value(env: &Env, s: &Settings, list: &Vec<Address>, idx: u32, amount: i128, is_debt: bool) -> i128 {
-    let Some(asset) = list.get(idx) else { return amount };
-    let pool = PoolClient::new(env, &s.pool);
-    let r = pool.get_reserve(&asset);
-    let Ok(price) = price_of(env, &s.feed, &asset, s.max_price_age) else { return amount };
-    let rate = if is_debt { r.data.d_rate } else { r.data.b_rate };
-    amount * rate / SCALAR_12 * price / r.scalar
-}
-
-/// Owners ordered by health, weakest first (an owner whose health cannot be priced goes last).
-fn weakest_first(env: &Env, s: &Settings, owners: &Vec<Address>) -> Vec<Address> {
-    let mut order: Vec<Address> = Vec::new(env);
-    let mut healths: Vec<i128> = Vec::new(env);
-    for o in owners.iter() {
-        let h = health_of(env, s, &o).unwrap_or(i128::MAX);
-        let mut at = healths.len();
-        for j in 0..healths.len() {
-            if healths.get(j).unwrap() > h {
-                at = j;
-                break;
-            }
-        }
-        healths.insert(at, h);
-        order.insert(at, o);
-    }
-    order
-}
-
-/// If Blend changed the position this contract holds (a liquidation takes collateral and clears
-/// debt), bring every owner's tally back in line so the ledger always adds up to the pool.
-///
-/// Who pays: collateral taken from a reserve comes from the weakest owners holding that reserve
-/// first, so an owner who is healthy is touched only once the weaker ones have nothing left of it.
-/// Debt cleared is credited in proportion to the collateral value each owner lost, because that
-/// collateral is what paid it off. Nothing here moves tokens; it only corrects the books.
-fn sync(env: &Env, s: &Settings) {
-    let me = env.current_contract_address();
-    let live = PoolClient::new(env, &s.pool).get_positions(&me);
-    let mut tot = load_total(env);
-    if live.collateral == tot.collateral && live.liabilities == tot.liabilities {
-        return;
-    }
-    let owners = load_owners(env);
-    let order = weakest_first(env, s, &owners);
-    let list = PoolClient::new(env, &s.pool).get_reserve_list();
-
-    // collateral taken, weakest owner first, remembering the value each owner lost
-    let mut lost: Map<Address, i128> = Map::new(env);
-    let mut c_reserves = 0u32;
-    for (idx, was) in tot.collateral.iter() {
-        let now = live.collateral.get(idx).unwrap_or(0);
-        if now >= was {
-            continue;
-        }
-        c_reserves += 1;
-        let mut rem = was - now;
-        for o in order.iter() {
-            if rem == 0 {
-                break;
-            }
-            let mut pos = load_pos(env, &o);
-            let have = pos.collateral.get(idx).unwrap_or(0);
-            let take = if have < rem { have } else { rem };
-            if take > 0 {
-                bump(env, &mut pos.collateral, idx, -take);
-                save_pos(env, &o, &pos);
-                rem -= take;
-                let v = raw_value(env, s, &list, idx, take, false);
-                lost.set(o.clone(), lost.get(o.clone()).unwrap_or(0) + v);
-            }
-        }
-    }
-
-    // debt cleared: shared out by the collateral value each owner lost; if none was lost, by debt held
-    let mut d_reserves = 0u32;
-    for (idx, was) in tot.liabilities.iter() {
-        let now = live.liabilities.get(idx).unwrap_or(0);
-        if now >= was {
-            continue;
-        }
-        d_reserves += 1;
-        let rem = was - now;
-        let mut weight_total = 0i128;
-        let mut weights: Vec<i128> = Vec::new(env);
-        for o in order.iter() {
-            let debt = load_pos(env, &o).liabilities.get(idx).unwrap_or(0);
-            let w = if debt == 0 { 0 } else { lost.get(o.clone()).unwrap_or(0) };
-            weights.push_back(w);
-            weight_total += w;
-        }
-        if weight_total == 0 {
-            weights = Vec::new(env);
-            for o in order.iter() {
-                let debt = load_pos(env, &o).liabilities.get(idx).unwrap_or(0);
-                weights.push_back(debt);
-                weight_total += debt;
-            }
-        }
-        let mut left = rem;
-        if weight_total > 0 {
-            for (i, o) in order.iter().enumerate() {
-                let mut pos = load_pos(env, &o);
-                let have = pos.liabilities.get(idx).unwrap_or(0);
-                let share = rem * weights.get(i as u32).unwrap() / weight_total;
-                let take = if share < have { share } else { have };
-                if take > 0 {
-                    bump(env, &mut pos.liabilities, idx, -take);
-                    save_pos(env, &o, &pos);
-                    left -= take;
-                }
-            }
-        }
-        // whatever rounding or caps left over goes to the weakest owners that still owe
-        for o in order.iter() {
-            if left == 0 {
-                break;
-            }
-            let mut pos = load_pos(env, &o);
-            let have = pos.liabilities.get(idx).unwrap_or(0);
-            let take = if have < left { have } else { left };
-            if take > 0 {
-                bump(env, &mut pos.liabilities, idx, -take);
-                save_pos(env, &o, &pos);
-                left -= take;
-            }
-        }
-    }
-
-    tot.collateral = live.collateral.clone();
-    tot.liabilities = live.liabilities.clone();
-    save_total(env, &tot);
-    Reconciled {
-        collateral_reserves: c_reserves,
-        debt_reserves: d_reserves,
-    }
-    .publish(env);
+    VaultClient::new(env, &vault_of(env, owner)).submit(to, &pull, &requests);
 }
