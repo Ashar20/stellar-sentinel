@@ -134,7 +134,11 @@ call $SENT "$OWNER_KEY" repay_advance --owner "$OWNER" --amount "$OWED" 2>&1 | l
 say "9/10  wETH falls to 2400 and the guardian goes silent: anyone flags, then slashes after the 60 s deadline"
 setprice 2400 "test feed price drop (wETH -> 2400)"
 call $SENT "$OWNER_KEY" flag --owner "$OWNER" 2>&1 | link "flag unhealthy position (anyone)"
-echo "   waiting 65s for the guardian's deadline..."; sleep 65
+# a flag only counts while the position keeps being seen unhealthy (at least every 3/4 of the deadline)
+for _ in 1 2 3; do
+  echo "   waiting 22s, then flagging again so the flag stays current..."; sleep 22
+  call $SENT "$OWNER_KEY" flag --owner "$OWNER" 2>&1 | link "keep the flag current: still unhealthy (anyone)"
+done
 call $SENT "$OWNER_KEY" slash --owner "$OWNER" 2>&1 | link "slash the silent guardian's bond after its deadline (anyone)"
 echo "   guardian stake left: $(python3 -c "print(int($(read_ $SENT stake_of --guardian "$WIN" | tr -d '"'))/1e7)") USDC"
 

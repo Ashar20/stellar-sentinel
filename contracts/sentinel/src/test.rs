@@ -456,6 +456,10 @@ fn slash_needs_a_flag_and_the_deadline_and_ends_the_policy() {
     fx.sentinel.flag(&fx.owner);
     assert_eq!(fx.sentinel.try_slash(&fx.owner), Err(Ok(Error::GraceNotOver)));
 
+    // someone keeps seeing it unhealthy during the deadline (a flag at least every 45 s)
+    fx.at(40);
+    fx.set_collateral_price(3_000);
+    fx.sentinel.flag(&fx.owner);
     fx.at(61);
     fx.set_collateral_price(3_000); // keep the price fresh for the health check
     let owner_before = fx.bal(&fx.owner);
@@ -882,11 +886,16 @@ fn a_flagged_policy_cannot_be_ended_to_dodge_a_slash() {
     fx.open_position();
     fx.arm_guardian(300 * S7);
     fx.set_collateral_price(3_000);
+    // flagged inside the term and kept in view, so the deadline still binds after the term ends
+    fx.at(3_560);
+    fx.set_collateral_price(3_000);
     fx.sentinel.flag(&fx.owner);
     fx.at(3_601);
     fx.set_collateral_price(3_000);
+    fx.sentinel.flag(&fx.owner);
     assert_eq!(fx.sentinel.try_end_policy(&fx.owner), Err(Ok(Error::PolicyNotEnded)));
-    // flagged inside the term, so the deadline still binds after it
+    fx.at(3_625);
+    fx.set_collateral_price(3_000);
     fx.sentinel.slash(&fx.owner);
 }
 
@@ -911,10 +920,12 @@ fn a_guardian_with_nothing_left_to_spend_cannot_be_slashed() {
     fx.sentinel.rescue(&fx.owner); // drains the buffer
     assert!(fx.sentinel.state(&fx.owner).buffer < S7);
     fx.set_collateral_price(1_500);
+    // the guardian cannot act, so no clock runs: flagging does not start one
     fx.sentinel.flag(&fx.owner);
+    assert_eq!(fx.sentinel.state(&fx.owner).flagged_at, 0);
     fx.at(61);
     fx.set_collateral_price(1_500);
-    assert_eq!(fx.sentinel.try_slash(&fx.owner), Err(Ok(Error::NothingToRepay)));
+    assert_eq!(fx.sentinel.try_slash(&fx.owner), Err(Ok(Error::NotFlagged)));
 }
 
 #[test]
@@ -1115,4 +1126,51 @@ fn only_sentinel_can_drive_a_vault() {
     assert!(c.try_send(&token, &to, &1).is_err());
     assert!(c.try_submit(&to, &None, &Vec::new(&env)).is_err());
     assert_eq!(c.hub(), hub);
+}
+
+
+// ------------------------------------------------ slash freshness and the buffer lock
+
+#[test]
+fn a_position_that_recovered_and_dipped_again_gets_a_fresh_deadline() {
+    let fx = Fx::new();
+    fx.open_position();
+    fx.arm_guardian(300 * S7);
+    fx.set_collateral_price(3_000);
+    fx.sentinel.flag(&fx.owner); // a dip, flagged at t=0
+    fx.at(10);
+    fx.set_collateral_price(4_000); // it recovers; nobody calls flag, so the mark stays
+    fx.at(55);
+    fx.set_collateral_price(3_000); // and dips again
+    fx.at(61);
+    fx.set_collateral_price(3_000);
+    // the old flag is not evidence about this dip: nobody saw it unhealthy in the last 45 s
+    assert_eq!(fx.sentinel.try_slash(&fx.owner), Err(Ok(Error::NotFlagged)));
+    // flagging now starts a new incident with the full deadline
+    fx.sentinel.flag(&fx.owner);
+    assert_eq!(fx.sentinel.try_slash(&fx.owner), Err(Ok(Error::GraceNotOver)));
+    // and the guardian can still rescue in that time
+    fx.sentinel.rescue(&fx.owner);
+}
+
+#[test]
+fn the_buffer_is_locked_while_a_flag_is_running() {
+    let fx = Fx::new();
+    fx.open_position();
+    fx.arm_guardian(300 * S7);
+    fx.set_collateral_price(3_000);
+    fx.sentinel.flag(&fx.owner);
+    assert_eq!(fx.sentinel.try_withdraw_buffer(&fx.owner, &(10 * S7)), Err(Ok(Error::Flagged)));
+    // once the position recovers and the flag is cleared, the owner can take it back
+    fx.set_collateral_price(4_000);
+    fx.sentinel.flag(&fx.owner);
+    fx.sentinel.withdraw_buffer(&fx.owner, &(10 * S7));
+}
+
+#[test]
+fn the_debt_asset_must_be_a_pool_reserve() {
+    let fx = Fx::build(false);
+    let mut s = fx.default_settings();
+    s.debt_asset = Address::generate(&fx.env);
+    assert_eq!(fx.sentinel.try_open(&fx.owner, &s), Err(Ok(Error::BadSettings)));
 }

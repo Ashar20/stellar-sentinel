@@ -23,7 +23,7 @@ use soroban_sdk::{
     token::TokenClient,
     vec,
     xdr::ToXdr,
-    Address, Bytes, BytesN, Env, IntoVal, String, Symbol, Vec,
+    Address, Bytes, BytesN, Env, String, Vec,
 };
 
 const SCALAR_7: i128 = 10_000_000;
@@ -98,6 +98,8 @@ pub struct State {
     pub window_start: u64,
     pub spent: i128,
     pub flagged_at: u64,
+    /// Last time the position was seen below the trigger while the guardian could have rescued it.
+    pub seen_at: u64,
     /// Advance (guardian funds used in a rescue) the owner still owes, and to whom.
     pub owed: i128,
     pub owed_to: Option<Address>,
@@ -266,6 +268,7 @@ impl Sentinel {
         feed: Address,
         vault_wasm: BytesN<32>,
     ) {
+        assert!(slash_bps as i128 <= BPS, "slash_bps is out of range");
         env.storage().instance().set(
             &Key::Config,
             &Config {
@@ -292,6 +295,9 @@ impl Sentinel {
         if settings.pool != cfg.pool || settings.feed != cfg.feed {
             return Err(Error::BadSettings);
         }
+        if !PoolClient::new(&env, &cfg.pool).get_reserve_list().contains(&settings.debt_asset) {
+            return Err(Error::BadSettings);
+        }
         if settings.trigger_hf <= SCALAR_7
             || settings.target_hf <= settings.trigger_hf
             || settings.daily_cap <= 0
@@ -314,6 +320,7 @@ impl Sentinel {
                 window_start: 0,
                 spent: 0,
                 flagged_at: 0,
+                seen_at: 0,
                 owed: 0,
                 owed_to: None,
             },
@@ -526,6 +533,10 @@ impl Sentinel {
         if st.owed > 0 {
             return Err(Error::AdvanceOutstanding);
         }
+        if st.flagged_at != 0 {
+            // the guardian is counting on this buffer for the rescue it is being timed on
+            return Err(Error::Flagged);
+        }
         if amount <= 0 {
             return Err(Error::BadAmount);
         }
@@ -705,6 +716,7 @@ impl Sentinel {
         let hf_after = health_of(&env, &s, &owner)?;
         if hf_after >= s.trigger_hf {
             st.flagged_at = 0;
+            st.seen_at = 0;
         }
         save_state(&env, &owner, &st);
         Rescued {
@@ -752,17 +764,26 @@ impl Sentinel {
             return Err(Error::PolicyExpired);
         }
         let hf = health_of(&env, &s, &owner)?;
-        if hf >= s.trigger_hf {
+        let now = env.ledger().timestamp();
+        if hf >= s.trigger_hf || rescue_capacity(&env, &s, &owner, &st, &p) <= 0 {
+            // healthy, or the guardian cannot act right now (its cap or funds are used up): no clock runs
             st.flagged_at = 0;
-        } else if st.flagged_at == 0 {
-            st.flagged_at = env.ledger().timestamp();
-            Flagged {
-                owner: owner.clone(),
-                guardian: p.guardian.clone(),
-                hf,
-                slashable_at: st.flagged_at + p.deadline_secs,
+            st.seen_at = 0;
+        } else {
+            // A flag only counts while the position keeps being seen below the trigger. If it was
+            // not seen for more than a quarter of the rescue deadline, it may have recovered in the
+            // meantime, so this is a new incident and the guardian gets its full deadline again.
+            if st.flagged_at == 0 || now > st.seen_at + observation_gap(&p) {
+                st.flagged_at = now;
+                Flagged {
+                    owner: owner.clone(),
+                    guardian: p.guardian.clone(),
+                    hf,
+                    slashable_at: now + p.deadline_secs,
+                }
+                .publish(&env);
             }
-            .publish(&env);
+            st.seen_at = now;
         }
         save_state(&env, &owner, &st);
         Ok(())
@@ -778,8 +799,13 @@ impl Sentinel {
         if st.flagged_at == 0 {
             return Err(Error::NotFlagged);
         }
-        if env.ledger().timestamp() < st.flagged_at + p.deadline_secs {
+        let now = env.ledger().timestamp();
+        if now < st.flagged_at + p.deadline_secs {
             return Err(Error::GraceNotOver);
+        }
+        if now > st.seen_at + observation_gap(&p) {
+            // nobody has seen it unhealthy recently enough: it may have recovered, so flag it again first
+            return Err(Error::NotFlagged);
         }
         if health_of(&env, &s, &owner)? >= s.trigger_hf {
             return Err(Error::PositionHealthy);
@@ -800,6 +826,7 @@ impl Sentinel {
             &cut,
         );
         st.flagged_at = 0;
+        st.seen_at = 0;
         save_state(&env, &owner, &st);
         close_policy(&env, &owner, &p);
         Slashed {
@@ -1000,6 +1027,11 @@ fn owed_debt(env: &Env, s: &Settings, owner: &Address) -> i128 {
     owed
 }
 
+/// Longest time the position may go unobserved while a flag is running: three quarters of the deadline.
+fn observation_gap(p: &Policy) -> u64 {
+    p.deadline_secs * 3 / 4
+}
+
 fn ratio(c_eff: i128, l_eff: i128) -> i128 {
     if l_eff == 0 {
         i128::MAX
@@ -1062,6 +1094,7 @@ fn load_state(env: &Env, owner: &Address) -> State {
         window_start: 0,
         spent: 0,
         flagged_at: 0,
+        seen_at: 0,
         owed: 0,
         owed_to: None,
     });
