@@ -3,10 +3,12 @@
 //!
 //! The Sentinel contract itself holds the Blend position, so the pool only ever sees
 //! the contract as the borrower. The owner sets the rules (trigger health, target
-//! health, a daily spending cap, a fee). A staked guardian may then repay debt from the
-//! owner's pre-funded buffer, but only when health is below the trigger and only
-//! within those rules. A guardian that sits out an unhealthy position past the grace
-//! period can be slashed by anyone.
+//! health, a cap per 24 hours, a fee). Guardians compete in a market: each registers a
+//! quote key and signs quotes (premium, bond, advance limit, rescue deadline, term). The
+//! owner buys protection from one, paying the premium; the guardian's bond is locked for
+//! the term. Below the trigger the guardian repays debt, first from the owner's buffer and
+//! then, up to its quoted limit, from its own funds (an advance the owner repays). A
+//! guardian that misses its rescue deadline can be slashed by anyone.
 
 mod blend;
 #[cfg(test)]
@@ -22,7 +24,7 @@ use soroban_sdk::{
     token::TokenClient,
     vec,
     xdr::ToXdr,
-    Address, BytesN, Env, IntoVal, Symbol,
+    Address, Bytes, BytesN, Env, IntoVal, String, Symbol,
 };
 
 const SCALAR_7: i128 = 10_000_000;
@@ -51,12 +53,21 @@ pub enum Error {
     GraceNotOver = 13,
     BadAmount = 14,
     Flagged = 15,
-    StillAssigned = 16,
-    NotAccepted = 17,
-    BufferTooSmall = 18,
-    NotOwner = 19,
-    SlashCooldown = 20,
-    NotYourGuardian = 21,
+    StillLocked = 16,
+    BufferTooSmall = 17,
+    NotOwner = 18,
+    PolicyActive = 19,
+    PolicyExpired = 20,
+    PolicyNotEnded = 21,
+    QuoteExpired = 22,
+    QuoteReplayed = 23,
+    NoPubkey = 24,
+    BondTooSmall = 25,
+    DeadlineTooShort = 26,
+    BadTerm = 27,
+    AdvanceOutstanding = 28,
+    NotYourPolicy = 29,
+    MemoTooLong = 30,
 }
 
 /// Rules the owner sets for their position.
@@ -83,13 +94,45 @@ pub struct Settings {
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct State {
-    pub guardian: Option<Address>,
     pub buffer: i128,
     /// Start of the current 24 h spending window (0 = none yet).
     pub window_start: u64,
     pub spent: i128,
     pub flagged_at: u64,
-    pub last_slash: u64,
+    /// Advance (guardian funds used in a rescue) the owner still owes, and to whom.
+    pub owed: i128,
+    pub owed_to: Option<Address>,
+}
+
+/// What a guardian signs and an owner buys.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Quote {
+    pub guardian: Address,
+    /// Paid by the owner to the guardian when the policy is bought (stake token units).
+    pub premium: i128,
+    /// Stake the guardian locks for the term; the slash is taken from it.
+    pub bond: i128,
+    /// Most guardian money that may be outstanding as an advance (debt asset units).
+    pub advance_cap: i128,
+    /// Seconds the guardian has to rescue after the position is flagged.
+    pub deadline_secs: u64,
+    /// Seconds the policy lasts.
+    pub term_secs: u64,
+    /// Latest ledger time at which this quote may be bought.
+    pub expiry: u64,
+    pub nonce: u64,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Policy {
+    pub guardian: Address,
+    pub premium: i128,
+    pub bond: i128,
+    pub advance_cap: i128,
+    pub deadline_secs: u64,
+    pub expires_at: u64,
 }
 
 #[contracttype]
@@ -98,9 +141,12 @@ pub struct Config {
     /// The one borrower this contract serves. Deploy one Sentinel per borrower.
     pub owner: Address,
     pub stake_token: Address,
+    /// Smallest bond a quote may carry.
     pub min_stake: i128,
+    /// Share of the bond taken on a slash, in basis points (10_000 = the whole bond).
     pub slash_bps: u32,
-    pub grace_secs: u64,
+    /// Shortest rescue deadline a quote may carry.
+    pub min_deadline_secs: u64,
 }
 
 #[contracttype]
@@ -108,11 +154,32 @@ enum Key {
     Config,
     Settings(Address),
     State(Address),
+    Policy(Address),
     Stake(Address),
-    /// (owner, guardian): the guardian agreed to watch this owner.
-    Accepted(Address, Address),
-    /// How many owners currently rely on this guardian (blocks unstaking).
-    Assigned(Address),
+    /// Stake currently locked as bonds.
+    Locked(Address),
+    /// Key the guardian signs quotes with.
+    Pubkey(Address),
+    Nonce(Address, u64),
+}
+
+#[contractevent]
+pub struct PolicyBought {
+    #[topic]
+    pub owner: Address,
+    pub guardian: Address,
+    pub premium: i128,
+    pub bond: i128,
+    pub advance_cap: i128,
+    pub deadline_secs: u64,
+    pub expires_at: u64,
+}
+
+#[contractevent]
+pub struct PolicyEnded {
+    #[topic]
+    pub owner: Address,
+    pub guardian: Address,
 }
 
 #[contractevent]
@@ -122,6 +189,8 @@ pub struct Rescued {
     pub guardian: Address,
     pub repaid: i128,
     pub fee: i128,
+    /// Part of `repaid` that came from the guardian's own funds.
+    pub advanced: i128,
     pub hf_before: i128,
     pub hf_after: i128,
 }
@@ -132,6 +201,16 @@ pub struct Slashed {
     pub owner: Address,
     pub guardian: Address,
     pub amount: i128,
+}
+
+/// The guardian's own record of a decision (act, refuse, wait), for the public audit trail.
+#[contractevent]
+pub struct Decision {
+    #[topic]
+    pub owner: Address,
+    pub guardian: Address,
+    pub code: u32,
+    pub memo: String,
 }
 
 #[contract]
@@ -145,7 +224,7 @@ impl Sentinel {
         stake_token: Address,
         min_stake: i128,
         slash_bps: u32,
-        grace_secs: u64,
+        min_deadline_secs: u64,
     ) {
         env.storage().instance().set(
             &Key::Config,
@@ -154,7 +233,7 @@ impl Sentinel {
                 stake_token,
                 min_stake,
                 slash_bps,
-                grace_secs,
+                min_deadline_secs,
             },
         );
     }
@@ -184,12 +263,12 @@ impl Sentinel {
             &env,
             &owner,
             &State {
-                guardian: None,
                 buffer: 0,
                 window_start: 0,
                 spent: 0,
                 flagged_at: 0,
-                last_slash: 0,
+                owed: 0,
+                owed_to: None,
             },
         );
         Ok(())
@@ -273,62 +352,120 @@ impl Sentinel {
         Ok(())
     }
 
-    /// Choose the guardian. It must have staked the minimum and have accepted this owner.
-    pub fn set_guardian(env: Env, owner: Address, guardian: Address) -> Result<(), Error> {
+    /// Buy protection from a guardian: pay the premium, lock the guardian's bond, start the
+    /// term. The quote must be signed by the key the guardian registered, and is bound to this
+    /// contract, this owner and these exact rules. Only while the position is healthy.
+    pub fn buy_protection(
+        env: Env,
+        owner: Address,
+        quote: Quote,
+        signature: BytesN<64>,
+    ) -> Result<(), Error> {
         owner.require_auth();
-        let settings = require_settings(&env, &owner)?;
-        if stake_of(&env, &guardian) < config(&env).min_stake {
-            return Err(Error::GuardianNotStaked);
+        let s = require_settings(&env, &owner)?;
+        let cfg = config(&env);
+        let now = env.ledger().timestamp();
+        let st = load_state(&env, &owner);
+        if let Some(p) = load_policy(&env, &owner) {
+            let _ = p;
+            return Err(Error::PolicyActive);
         }
-        let accepted: Option<BytesN<32>> = env
+        if st.owed > 0 {
+            return Err(Error::AdvanceOutstanding);
+        }
+        if now > quote.expiry {
+            return Err(Error::QuoteExpired);
+        }
+        if quote.bond < cfg.min_stake || quote.bond <= 0 {
+            return Err(Error::BondTooSmall);
+        }
+        if quote.deadline_secs < cfg.min_deadline_secs {
+            return Err(Error::DeadlineTooShort);
+        }
+        if quote.term_secs == 0 || quote.term_secs > 30 * DAY || quote.premium < 0 || quote.advance_cap < 0 {
+            return Err(Error::BadTerm);
+        }
+        let nonce_key = Key::Nonce(quote.guardian.clone(), quote.nonce);
+        if env.storage().persistent().has(&nonce_key) {
+            return Err(Error::QuoteReplayed);
+        }
+        let pubkey: BytesN<32> = env
             .storage()
             .persistent()
-            .get(&Key::Accepted(owner.clone(), guardian.clone()));
-        if accepted != Some(hash_settings(&env, &settings)) {
-            return Err(Error::NotAccepted);
+            .get(&Key::Pubkey(quote.guardian.clone()))
+            .ok_or(Error::NoPubkey)?;
+        let free = stake_of(&env, &quote.guardian) - locked_of(&env, &quote.guardian);
+        if free < quote.bond {
+            return Err(Error::GuardianNotStaked);
         }
-        let mut st = load_state(&env, &owner);
-        if st.flagged_at != 0 {
-            return Err(Error::Flagged);
+        if health_of(&env, &s)? < s.trigger_hf {
+            return Err(Error::PositionUnhealthy);
         }
-        if let Some(prev) = st.guardian.clone() {
-            bump_assigned(&env, &prev, -1);
+        let msg = quote_message(&env, &owner, &quote, &hash_settings(&env, &s));
+        env.crypto().ed25519_verify(&pubkey, &msg, &signature);
+
+        env.storage().persistent().set(&nonce_key, &true);
+        env.storage().persistent().extend_ttl(&nonce_key, TTL_THRESHOLD, TTL_BUMP);
+        set_locked(&env, &quote.guardian, locked_of(&env, &quote.guardian) + quote.bond);
+        if quote.premium > 0 {
+            TokenClient::new(&env, &cfg.stake_token).transfer(&owner, &quote.guardian, &quote.premium);
         }
-        bump_assigned(&env, &guardian, 1);
-        st.guardian = Some(guardian);
-        save_state(&env, &owner, &st);
+        let expires_at = now + quote.term_secs;
+        save_policy(
+            &env,
+            &owner,
+            &Policy {
+                guardian: quote.guardian.clone(),
+                premium: quote.premium,
+                bond: quote.bond,
+                advance_cap: quote.advance_cap,
+                deadline_secs: quote.deadline_secs,
+                expires_at,
+            },
+        );
+        PolicyBought {
+            owner,
+            guardian: quote.guardian,
+            premium: quote.premium,
+            bond: quote.bond,
+            advance_cap: quote.advance_cap,
+            deadline_secs: quote.deadline_secs,
+            expires_at,
+        }
+        .publish(&env);
         Ok(())
     }
 
-    /// Guardian steps down from one owner. Refused while the position is flagged, so
-    /// a guardian cannot leave to dodge a slash.
-    pub fn resign(env: Env, guardian: Address, owner: Address) -> Result<(), Error> {
-        guardian.require_auth();
+    /// Anyone: close a policy whose term is over (and that is not flagged), unlocking the
+    /// guardian's bond.
+    pub fn end_policy(env: Env, owner: Address) -> Result<(), Error> {
         require_settings(&env, &owner)?;
-        let mut st = load_state(&env, &owner);
-        if st.guardian != Some(guardian.clone()) {
-            return Err(Error::NotYourGuardian);
+        let st = load_state(&env, &owner);
+        let p = load_policy(&env, &owner).ok_or(Error::NoGuardian)?;
+        if env.ledger().timestamp() < p.expires_at || st.flagged_at != 0 {
+            return Err(Error::PolicyNotEnded);
         }
-        if st.flagged_at != 0 {
-            return Err(Error::Flagged);
-        }
-        st.guardian = None;
-        bump_assigned(&env, &guardian, -1);
-        save_state(&env, &owner, &st);
+        close_policy(&env, &owner, &p);
         Ok(())
     }
 
-    /// Drop the guardian. Refused while the position is flagged, so a guardian
-    /// cannot be dodged after missing a rescue.
-    pub fn clear_guardian(env: Env, owner: Address) -> Result<(), Error> {
+    /// Pay back an advance the guardian made during a rescue, from the owner's wallet.
+    pub fn repay_advance(env: Env, owner: Address, amount: i128) -> Result<(), Error> {
         owner.require_auth();
-        require_settings(&env, &owner)?;
+        let s = require_settings(&env, &owner)?;
         let mut st = load_state(&env, &owner);
-        if st.flagged_at != 0 {
-            return Err(Error::Flagged);
+        if amount <= 0 {
+            return Err(Error::BadAmount);
         }
-        if let Some(prev) = st.guardian.take() {
-            bump_assigned(&env, &prev, -1);
+        let to = st.owed_to.clone().ok_or(Error::NothingToRepay)?;
+        let amount = amount.min(st.owed);
+        if amount <= 0 {
+            return Err(Error::NothingToRepay);
+        }
+        TokenClient::new(&env, &s.debt_asset).transfer(&owner, &to, &amount);
+        st.owed -= amount;
+        if st.owed == 0 {
+            st.owed_to = None;
         }
         save_state(&env, &owner, &st);
         Ok(())
@@ -419,7 +556,7 @@ impl Sentinel {
 
     // ------------------------------------------------------------- guardian
 
-    /// Put stake behind the guardian address. Stake can be slashed.
+    /// Put stake behind the guardian address. Stake can be slashed (up to the bond of a policy).
     pub fn stake(env: Env, guardian: Address, amount: i128) -> Result<(), Error> {
         guardian.require_auth();
         if amount <= 0 {
@@ -435,40 +572,25 @@ impl Sentinel {
         Ok(())
     }
 
-    /// Agree to watch one owner's position under exactly the rules that owner set
-    /// (pass the hash from `settings_hash`, so the pool, feed, caps and fee were reviewed).
-    /// Without this an owner could assign (and then slash) a guardian that never agreed.
-    pub fn accept(
-        env: Env,
-        guardian: Address,
-        owner: Address,
-        settings_hash: BytesN<32>,
-    ) -> Result<(), Error> {
+    /// Register the ed25519 key this guardian signs quotes with. Only the guardian can do it.
+    pub fn register(env: Env, guardian: Address, pubkey: BytesN<32>) {
         guardian.require_auth();
-        let s = require_settings(&env, &owner)?;
-        if settings_hash != hash_settings(&env, &s) {
-            return Err(Error::NotAccepted);
-        }
-        let key = Key::Accepted(owner, guardian);
-        env.storage().persistent().set(&key, &settings_hash);
+        let key = Key::Pubkey(guardian);
+        env.storage().persistent().set(&key, &pubkey);
         env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
-        Ok(())
     }
 
-    /// Take stake back, only while no owner relies on this guardian.
+    /// Take stake back, only what is not locked as a bond.
     pub fn unstake(env: Env, guardian: Address, amount: i128) -> Result<(), Error> {
         guardian.require_auth();
         if amount <= 0 {
             return Err(Error::BadAmount);
         }
-        if assigned_count(&env, &guardian) > 0 {
-            return Err(Error::StillAssigned);
+        let free = stake_of(&env, &guardian) - locked_of(&env, &guardian);
+        if amount > free {
+            return Err(Error::StillLocked);
         }
-        let have = stake_of(&env, &guardian);
-        if amount > have {
-            return Err(Error::BadAmount);
-        }
-        set_stake(&env, &guardian, have - amount);
+        set_stake(&env, &guardian, stake_of(&env, &guardian) - amount);
         TokenClient::new(&env, &config(&env).stake_token).transfer(
             &env.current_contract_address(),
             &guardian,
@@ -477,13 +599,19 @@ impl Sentinel {
         Ok(())
     }
 
-    /// Repay debt from the owner's buffer. Only the assigned guardian, only below the
-    /// trigger, only up to what restores the target health, the daily cap and the buffer.
+    /// Repay debt. Only the policy's guardian, only below the trigger, only up to what restores
+    /// the target health and the cap. The buffer pays first (plus the fee); if it is not enough,
+    /// the guardian advances its own funds up to the quoted limit, which the owner then owes.
     pub fn rescue(env: Env, owner: Address) -> Result<i128, Error> {
         let s = require_settings(&env, &owner)?;
         let mut st = load_state(&env, &owner);
-        let guardian = st.guardian.clone().ok_or(Error::NoGuardian)?;
+        let p = load_policy(&env, &owner).ok_or(Error::NoGuardian)?;
+        let guardian = p.guardian.clone();
         guardian.require_auth();
+        let now = env.ledger().timestamp();
+        if now >= p.expires_at && st.flagged_at == 0 {
+            return Err(Error::PolicyExpired);
+        }
 
         let me = env.current_contract_address();
         let (c_eff, l_eff) = effective_values(&env, &s)?;
@@ -493,7 +621,6 @@ impl Sentinel {
         }
 
         // rolling 24 h spending window, opened by the first rescue
-        let now = env.ledger().timestamp();
         if st.window_start == 0 || now >= st.window_start + DAY {
             st.window_start = now;
             st.spent = 0;
@@ -515,33 +642,31 @@ impl Sentinel {
         let price = price_of(&env, &s.feed, &s.debt_asset, s.max_price_age)?;
         // debt value to repay = l_cut * l_factor, converted into asset units
         let value = l_cut * reserve.config.l_factor as i128 / SCALAR_7;
-        let mut amount = value * reserve.scalar / price;
-
-        // never repay more than is owed
-        let positions = pool.get_positions(&me);
-        let list = pool.get_reserve_list();
-        let mut owed = 0i128;
-        for (idx, d_tokens) in positions.liabilities.iter() {
-            if list.get(idx) == Some(s.debt_asset.clone()) {
-                owed = d_tokens * reserve.data.d_rate / SCALAR_12;
-            }
+        let mut want = value * reserve.scalar / price;
+        let owed_pool = owed_debt(&env, &s);
+        if want > owed_pool {
+            want = owed_pool;
         }
-        if amount > owed {
-            amount = owed;
+        if want > cap_left {
+            want = cap_left;
         }
-        // cap, buffer (the fee comes out of the buffer too)
-        if amount > cap_left {
-            amount = cap_left;
-        }
+        // first line: the owner's buffer (the fee comes out of it too)
         let max_by_buffer = st.buffer * BPS / (BPS + s.fee_bps as i128);
-        if amount > max_by_buffer {
-            amount = max_by_buffer;
-        }
-        if amount <= 0 {
+        let from_buffer = if want < max_by_buffer { want } else { max_by_buffer };
+        // second line: the guardian's own funds, up to the quoted limit still unused
+        let room = (p.advance_cap - st.owed).max(0);
+        let rest = want - from_buffer;
+        let advance = if rest < room { rest } else { room };
+        let total = from_buffer + advance;
+        if total <= 0 {
             return Err(Error::NothingToRepay);
         }
 
-        authorize_transfer(&env, &s.debt_asset, &s.pool, amount);
+        let token = TokenClient::new(&env, &s.debt_asset);
+        if advance > 0 {
+            token.transfer(&guardian, &me, &advance);
+        }
+        authorize_transfer(&env, &s.debt_asset, &s.pool, total);
         pool.submit(
             &me,
             &me,
@@ -550,18 +675,22 @@ impl Sentinel {
                 &env,
                 Request {
                     address: s.debt_asset.clone(),
-                    amount,
+                    amount: total,
                     request_type: REQUEST_REPAY,
                 },
             ],
         );
 
-        let fee = amount * s.fee_bps as i128 / BPS;
+        let fee = from_buffer * s.fee_bps as i128 / BPS;
         if fee > 0 {
-            TokenClient::new(&env, &s.debt_asset).transfer(&me, &guardian, &fee);
+            token.transfer(&me, &guardian, &fee);
         }
-        st.buffer -= amount + fee;
-        st.spent += amount;
+        st.buffer -= from_buffer + fee;
+        st.spent += total;
+        if advance > 0 {
+            st.owed += advance;
+            st.owed_to = Some(guardian.clone());
+        }
         st.flagged_at = 0;
         save_state(&env, &owner, &st);
 
@@ -569,13 +698,35 @@ impl Sentinel {
         Rescued {
             owner,
             guardian,
-            repaid: amount,
+            repaid: total,
             fee,
+            advanced: advance,
             hf_before,
             hf_after,
         }
         .publish(&env);
         Ok(hf_after)
+    }
+
+    /// The assigned guardian records a decision (act, refuse, wait) for the public audit trail.
+    pub fn log_decision(
+        env: Env,
+        guardian: Address,
+        owner: Address,
+        code: u32,
+        memo: String,
+    ) -> Result<(), Error> {
+        guardian.require_auth();
+        require_settings(&env, &owner)?;
+        let p = load_policy(&env, &owner).ok_or(Error::NoGuardian)?;
+        if p.guardian != guardian {
+            return Err(Error::NotYourPolicy);
+        }
+        if memo.len() > 200 {
+            return Err(Error::MemoTooLong);
+        }
+        Decision { owner, guardian, code, memo }.publish(&env);
+        Ok(())
     }
 
     // ------------------------------------------------------ accountability
@@ -584,8 +735,9 @@ impl Sentinel {
     pub fn flag(env: Env, owner: Address) -> Result<(), Error> {
         let s = require_settings(&env, &owner)?;
         let mut st = load_state(&env, &owner);
-        if st.guardian.is_none() {
-            return Err(Error::NoGuardian);
+        let p = load_policy(&env, &owner).ok_or(Error::NoGuardian)?;
+        if env.ledger().timestamp() >= p.expires_at && st.flagged_at == 0 {
+            return Err(Error::PolicyExpired);
         }
         let healthy = health_of(&env, &s)? >= s.trigger_hf;
         if healthy {
@@ -597,47 +749,43 @@ impl Sentinel {
         Ok(())
     }
 
-    /// Anyone: if the position stayed below the trigger for the whole grace period while the
-    /// buffer could have paid for a rescue, part of the guardian's stake goes to the owner.
+    /// Anyone: if the position stayed below the trigger for the guardian's whole rescue deadline
+    /// while a rescue was possible, the bond is slashed to the owner and the policy ends.
     pub fn slash(env: Env, owner: Address) -> Result<i128, Error> {
         let s = require_settings(&env, &owner)?;
         let mut st = load_state(&env, &owner);
-        let guardian = st.guardian.clone().ok_or(Error::NoGuardian)?;
+        let p = load_policy(&env, &owner).ok_or(Error::NoGuardian)?;
         let cfg = config(&env);
         if st.flagged_at == 0 {
             return Err(Error::NotFlagged);
         }
-        if env.ledger().timestamp() < st.flagged_at + cfg.grace_secs {
+        if env.ledger().timestamp() < st.flagged_at + p.deadline_secs {
             return Err(Error::GraceNotOver);
         }
         if health_of(&env, &s)? >= s.trigger_hf {
             return Err(Error::PositionHealthy);
         }
         // Only a guardian that could actually have rescued can be slashed.
-        if rescue_capacity(&env, &s, &st) <= 0 {
+        if rescue_capacity(&env, &s, &st, &p) <= 0 {
             return Err(Error::NothingToRepay);
         }
-        let now = env.ledger().timestamp();
-        if st.last_slash != 0 && now < st.last_slash + DAY {
-            return Err(Error::SlashCooldown);
-        }
-        let stake = stake_of(&env, &guardian);
-        let cut = stake * cfg.slash_bps as i128 / BPS;
+        let stake = stake_of(&env, &p.guardian);
+        let cut = (p.bond * cfg.slash_bps as i128 / BPS).min(stake);
         if cut <= 0 {
             return Err(Error::GuardianNotStaked);
         }
-        set_stake(&env, &guardian, stake - cut);
+        set_stake(&env, &p.guardian, stake - cut);
         TokenClient::new(&env, &cfg.stake_token).transfer(
             &env.current_contract_address(),
             &owner,
             &cut,
         );
         st.flagged_at = 0;
-        st.last_slash = now;
         save_state(&env, &owner, &st);
+        close_policy(&env, &owner, &p);
         Slashed {
             owner,
-            guardian,
+            guardian: p.guardian,
             amount: cut,
         }
         .publish(&env);
@@ -652,7 +800,7 @@ impl Sentinel {
         health_of(&env, &s)
     }
 
-    /// Hash of the owner's settings. A guardian passes this to `accept`.
+    /// Hash of the owner's settings. Every quote is bound to it.
     pub fn settings_hash(env: Env, owner: Address) -> Result<BytesN<32>, Error> {
         let s = require_settings(&env, &owner)?;
         Ok(hash_settings(&env, &s))
@@ -668,6 +816,25 @@ impl Sentinel {
 
     pub fn stake_of(env: Env, guardian: Address) -> i128 {
         stake_of(&env, &guardian)
+    }
+
+    /// Stake currently locked as bonds.
+    pub fn locked_of(env: Env, guardian: Address) -> i128 {
+        locked_of(&env, &guardian)
+    }
+
+    pub fn policy(env: Env, owner: Address) -> Option<Policy> {
+        load_policy(&env, &owner)
+    }
+
+    pub fn pubkey_of(env: Env, guardian: Address) -> Option<BytesN<32>> {
+        env.storage().persistent().get(&Key::Pubkey(guardian))
+    }
+
+    /// The exact bytes a guardian signs for this quote (so off-chain signers can check themselves).
+    pub fn quote_message(env: Env, owner: Address, quote: Quote) -> Result<Bytes, Error> {
+        let s = require_settings(&env, &owner)?;
+        Ok(quote_message(&env, &owner, &quote, &hash_settings(&env, &s)))
     }
 }
 
@@ -701,9 +868,9 @@ fn effective_values(env: &Env, s: &Settings) -> Result<(i128, i128), Error> {
     Ok((c_eff, l_eff))
 }
 
-/// Most a guardian could repay right now: what is left of the daily cap, and what the
-/// buffer covers after the fee.
-fn rescue_capacity(env: &Env, s: &Settings, st: &State) -> i128 {
+/// Most a guardian could repay right now: what is left of the cap, and what the buffer
+/// (after the fee) plus the unused advance limit cover.
+fn rescue_capacity(env: &Env, s: &Settings, st: &State, p: &Policy) -> i128 {
     let now = env.ledger().timestamp();
     let spent = if st.window_start == 0 || now >= st.window_start + DAY {
         0
@@ -711,11 +878,11 @@ fn rescue_capacity(env: &Env, s: &Settings, st: &State) -> i128 {
         st.spent
     };
     let cap_left = s.daily_cap - spent;
-    let by_buffer = st.buffer * BPS / (BPS + s.fee_bps as i128);
-    if cap_left < by_buffer {
+    let by_funds = st.buffer * BPS / (BPS + s.fee_bps as i128) + (p.advance_cap - st.owed).max(0);
+    if cap_left < by_funds {
         cap_left
     } else {
-        by_buffer
+        by_funds
     }
 }
 
@@ -810,12 +977,12 @@ fn save_settings(env: &Env, owner: &Address, s: &Settings) {
 fn load_state(env: &Env, owner: &Address) -> State {
     let key = Key::State(owner.clone());
     let st = env.storage().persistent().get(&key).unwrap_or(State {
-        guardian: None,
         buffer: 0,
         window_start: 0,
         spent: 0,
         flagged_at: 0,
-        last_slash: 0,
+        owed: 0,
+        owed_to: None,
     });
     if env.storage().persistent().has(&key) {
         env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
@@ -838,20 +1005,64 @@ fn stake_of(env: &Env, guardian: &Address) -> i128 {
     v.unwrap_or(0)
 }
 
-fn assigned_count(env: &Env, guardian: &Address) -> u32 {
-    let key = Key::Assigned(guardian.clone());
-    let v: Option<u32> = env.storage().persistent().get(&key);
+fn locked_of(env: &Env, guardian: &Address) -> i128 {
+    let key = Key::Locked(guardian.clone());
+    let v: Option<i128> = env.storage().persistent().get(&key);
     if v.is_some() {
         env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
     }
     v.unwrap_or(0)
 }
 
-fn bump_assigned(env: &Env, guardian: &Address, delta: i32) {
-    let key = Key::Assigned(guardian.clone());
-    let n = (assigned_count(env, guardian) as i32 + delta).max(0) as u32;
-    env.storage().persistent().set(&key, &n);
+fn set_locked(env: &Env, guardian: &Address, amount: i128) {
+    let key = Key::Locked(guardian.clone());
+    env.storage().persistent().set(&key, &amount);
     env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
+}
+
+fn load_policy(env: &Env, owner: &Address) -> Option<Policy> {
+    let key = Key::Policy(owner.clone());
+    let v = env.storage().persistent().get(&key);
+    if v.is_some() {
+        env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
+    }
+    v
+}
+
+fn save_policy(env: &Env, owner: &Address, p: &Policy) {
+    let key = Key::Policy(owner.clone());
+    env.storage().persistent().set(&key, p);
+    env.storage().persistent().extend_ttl(&key, TTL_THRESHOLD, TTL_BUMP);
+}
+
+/// End a policy: unlock the bond and forget it.
+fn close_policy(env: &Env, owner: &Address, p: &Policy) {
+    let left = (locked_of(env, &p.guardian) - p.bond).max(0);
+    set_locked(env, &p.guardian, left);
+    env.storage().persistent().remove(&Key::Policy(owner.clone()));
+    PolicyEnded {
+        owner: owner.clone(),
+        guardian: p.guardian.clone(),
+    }
+    .publish(env);
+}
+
+/// Bytes a guardian signs: a fixed tag, the contract, owner and guardian as XDR addresses, the
+/// settings hash, then every number big-endian. Off-chain signers build the same bytes.
+fn quote_message(env: &Env, owner: &Address, q: &Quote, settings_hash: &BytesN<32>) -> Bytes {
+    let mut m = Bytes::from_slice(env, b"SNTL-QUOTE-1");
+    m.append(&env.current_contract_address().to_xdr(env));
+    m.append(&owner.clone().to_xdr(env));
+    m.append(&q.guardian.clone().to_xdr(env));
+    m.append(&Bytes::from_array(env, &settings_hash.to_array()));
+    m.append(&Bytes::from_array(env, &q.premium.to_be_bytes()));
+    m.append(&Bytes::from_array(env, &q.bond.to_be_bytes()));
+    m.append(&Bytes::from_array(env, &q.advance_cap.to_be_bytes()));
+    m.append(&Bytes::from_array(env, &q.deadline_secs.to_be_bytes()));
+    m.append(&Bytes::from_array(env, &q.term_secs.to_be_bytes()));
+    m.append(&Bytes::from_array(env, &q.expiry.to_be_bytes()));
+    m.append(&Bytes::from_array(env, &q.nonce.to_be_bytes()));
+    m
 }
 
 fn set_stake(env: &Env, guardian: &Address, amount: i128) {
