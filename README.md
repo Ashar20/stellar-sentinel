@@ -5,6 +5,7 @@
 - Contract (testnet): [`CDAARU5X3LHECSJOHY6GOENHTRPKULUG3ROCU2HYHPZIQZHIUYN7PO4R`](https://stellar.expert/explorer/testnet/contract/CDAARU5X3LHECSJOHY6GOENHTRPKULUG3ROCU2HYHPZIQZHIUYN7PO4R)
 - Lending pool it protects: Blend testnet pool [`CCEBVDYM…HGF`](https://stellar.expert/explorer/testnet/contract/CCEBVDYM32YNYCVNRXQKDFFPISJJCV557CDZEIRBEE4NCV4KHPQ44HGF)
 - Live site: [stellar-sentinel-sooty.vercel.app](https://stellar-sentinel-sooty.vercel.app) · [guardian ledger](https://stellar-sentinel-sooty.vercel.app/dashboard.html) · [pitch deck](https://stellar-sentinel-sooty.vercel.app/pitch/)
+- Demo video (2 minutes, narrated; script in [`video/script.md`](video/script.md)): [stellar-sentinel-sooty.vercel.app/demo.mp4](https://stellar-sentinel-sooty.vercel.app/demo.mp4)
 - Run it: `./scripts/demo.sh` (one command, about 10 minutes, no wallet or secrets needed: it creates throwaway testnet accounts)
 - The key transactions from a reference run (29 of the run's transactions, with the `Decision`, `Rescued` and `Slashed` events in [`web/events.json`](web/events.json)): [`evidence.json`](https://github.com/Ashar20/stellar-sentinel/blob/6528b5cdef0bcd9a957ad78bd8728320852873ba/evidence.json)
 

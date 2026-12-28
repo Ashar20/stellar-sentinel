@@ -11,6 +11,7 @@ A guardian market that protects your Blend loan from liquidation: buy cover from
 
 ## Links
 - Live site: https://stellar-sentinel-sooty.vercel.app
+- Demo video (2 min): https://stellar-sentinel-sooty.vercel.app/demo.mp4
 - Guardian ledger (dashboard): https://stellar-sentinel-sooty.vercel.app/dashboard.html
 - Pitch deck: https://stellar-sentinel-sooty.vercel.app/pitch/
 - Repo: https://github.com/Ashar20/stellar-sentinel
