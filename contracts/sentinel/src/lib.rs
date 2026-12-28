@@ -30,6 +30,8 @@ use soroban_sdk::{
 const SCALAR_7: i128 = 10_000_000;
 const SCALAR_12: i128 = 1_000_000_000_000;
 const BPS: i128 = 10_000;
+/// Owners one contract serves. The ledger is brought in line with the pool by walking them, so it is bounded.
+const MAX_OWNERS: u32 = 32;
 const DAY: u64 = 86_400;
 const TTL_THRESHOLD: u32 = 100_000;
 const TTL_BUMP: u32 = 500_000;
@@ -70,6 +72,8 @@ pub enum Error {
     MemoTooLong = 30,
     /// The request would take more than this owner has in the shared position.
     NotYours = 31,
+    /// This contract already serves the most owners it can keep in step with the pool.
+    TooManyOwners = 32,
 }
 
 /// Rules the owner sets for their position.
@@ -180,6 +184,10 @@ pub struct OwnerPos {
 enum Key {
     Config,
     Pos(Address),
+    /// Sum of every owner's tallies: what the pool should hold for this contract.
+    Total,
+    /// Every owner that has opened, in order.
+    Owners,
     Settings(Address),
     State(Address),
     Policy(Address),
@@ -229,6 +237,15 @@ pub struct Slashed {
     pub owner: Address,
     pub guardian: Address,
     pub amount: i128,
+}
+
+/// Blend changed the shared position without us (a liquidation): the ledger was brought back in line.
+#[contractevent]
+pub struct Reconciled {
+    /// Reserves where collateral was taken from owners.
+    pub collateral_reserves: u32,
+    /// Reserves where debt was cleared for owners.
+    pub debt_reserves: u32,
 }
 
 #[contractevent]
@@ -308,6 +325,12 @@ impl Sentinel {
         {
             return Err(Error::BadSettings);
         }
+        let mut owners = load_owners(&env);
+        if owners.len() >= MAX_OWNERS {
+            return Err(Error::TooManyOwners);
+        }
+        owners.push_back(owner.clone());
+        save_owners(&env, &owners);
         save_settings(&env, &owner, &settings);
         save_state(
             &env,
@@ -814,6 +837,24 @@ impl Sentinel {
     // ---------------------------------------------------------------- views
 
     /// Health factor scaled by 1e7 (1.5 = 15_000_000), using the owner's price feed.
+    /// Anyone: bring the ledger in line with the pool. Every other call that reads a position
+    /// does this first, so this only matters if you want to see the effect of a liquidation now.
+    pub fn reconcile(env: Env, owner: Address) -> Result<(), Error> {
+        require_settings(&env, &owner)?;
+        Ok(())
+    }
+
+    /// What this owner holds inside the shared position (after bringing the ledger in line).
+    pub fn position_of(env: Env, owner: Address) -> Result<OwnerPos, Error> {
+        require_settings(&env, &owner)?;
+        Ok(load_pos(&env, &owner))
+    }
+
+    /// What the ledger says the pool holds for this contract (the sum of all owners).
+    pub fn totals(env: Env) -> OwnerPos {
+        load_total(&env)
+    }
+
     pub fn health(env: Env, owner: Address) -> Result<i128, Error> {
         let s = require_settings(&env, &owner)?;
         health_of(&env, &s, &owner)
@@ -873,8 +914,11 @@ impl Sentinel {
 
 /// (effective collateral, effective liabilities) in the feed's price scale.
 fn effective_values(env: &Env, s: &Settings, owner: &Address) -> Result<(i128, i128), Error> {
+    values_of(env, s, &load_pos(env, owner))
+}
+
+fn values_of(env: &Env, s: &Settings, positions: &OwnerPos) -> Result<(i128, i128), Error> {
     let pool = PoolClient::new(env, &s.pool);
-    let positions = load_pos(env, owner);
     let list = pool.get_reserve_list();
 
     let mut c_eff = 0i128;
@@ -1033,7 +1077,10 @@ fn config(env: &Env) -> Config {
 }
 
 fn require_settings(env: &Env, owner: &Address) -> Result<Settings, Error> {
-    load_settings(env, owner).ok_or(Error::NotOpen)
+    let s = load_settings(env, owner).ok_or(Error::NotOpen)?;
+    // Blend may have liquidated the shared position since the last call. Make the ledger match first.
+    sync(env, &s);
+    Ok(s)
 }
 
 fn load_settings(env: &Env, owner: &Address) -> Option<Settings> {
@@ -1221,4 +1268,176 @@ fn submit_tracked(
     apply_delta(env, &mut own.collateral, &before.collateral, &after.collateral);
     apply_delta(env, &mut own.liabilities, &before.liabilities, &after.liabilities);
     save_pos(env, owner, &own);
+    let mut tot = load_total(env);
+    apply_delta(env, &mut tot.collateral, &before.collateral, &after.collateral);
+    apply_delta(env, &mut tot.liabilities, &before.liabilities, &after.liabilities);
+    save_total(env, &tot);
+}
+
+// ------------------------------------------------------- keeping the ledger true to the pool
+
+fn load_owners(env: &Env) -> Vec<Address> {
+    env.storage().persistent().get(&Key::Owners).unwrap_or(Vec::new(env))
+}
+
+fn save_owners(env: &Env, owners: &Vec<Address>) {
+    env.storage().persistent().set(&Key::Owners, owners);
+    env.storage().persistent().extend_ttl(&Key::Owners, TTL_THRESHOLD, TTL_BUMP);
+}
+
+fn load_total(env: &Env) -> OwnerPos {
+    let empty = OwnerPos {
+        collateral: Map::new(env),
+        liabilities: Map::new(env),
+    };
+    let t = env.storage().persistent().get(&Key::Total).unwrap_or(empty);
+    if env.storage().persistent().has(&Key::Total) {
+        env.storage().persistent().extend_ttl(&Key::Total, TTL_THRESHOLD, TTL_BUMP);
+    }
+    t
+}
+
+fn save_total(env: &Env, t: &OwnerPos) {
+    env.storage().persistent().set(&Key::Total, t);
+    env.storage().persistent().extend_ttl(&Key::Total, TTL_THRESHOLD, TTL_BUMP);
+}
+
+/// Value (in the feed's scale, no risk factors) of `amount` pool tokens of the reserve at `idx`.
+/// If a price is missing the raw amount stands in, so ordering and shares still work.
+fn raw_value(env: &Env, s: &Settings, list: &Vec<Address>, idx: u32, amount: i128, is_debt: bool) -> i128 {
+    let Some(asset) = list.get(idx) else { return amount };
+    let pool = PoolClient::new(env, &s.pool);
+    let r = pool.get_reserve(&asset);
+    let Ok(price) = price_of(env, &s.feed, &asset, s.max_price_age) else { return amount };
+    let rate = if is_debt { r.data.d_rate } else { r.data.b_rate };
+    amount * rate / SCALAR_12 * price / r.scalar
+}
+
+/// Owners ordered by health, weakest first (an owner whose health cannot be priced goes last).
+fn weakest_first(env: &Env, s: &Settings, owners: &Vec<Address>) -> Vec<Address> {
+    let mut order: Vec<Address> = Vec::new(env);
+    let mut healths: Vec<i128> = Vec::new(env);
+    for o in owners.iter() {
+        let h = health_of(env, s, &o).unwrap_or(i128::MAX);
+        let mut at = healths.len();
+        for j in 0..healths.len() {
+            if healths.get(j).unwrap() > h {
+                at = j;
+                break;
+            }
+        }
+        healths.insert(at, h);
+        order.insert(at, o);
+    }
+    order
+}
+
+/// If Blend changed the position this contract holds (a liquidation takes collateral and clears
+/// debt), bring every owner's tally back in line so the ledger always adds up to the pool.
+///
+/// Who pays: collateral taken from a reserve comes from the weakest owners holding that reserve
+/// first, so an owner who is healthy is touched only once the weaker ones have nothing left of it.
+/// Debt cleared is credited in proportion to the collateral value each owner lost, because that
+/// collateral is what paid it off. Nothing here moves tokens; it only corrects the books.
+fn sync(env: &Env, s: &Settings) {
+    let me = env.current_contract_address();
+    let live = PoolClient::new(env, &s.pool).get_positions(&me);
+    let mut tot = load_total(env);
+    if live.collateral == tot.collateral && live.liabilities == tot.liabilities {
+        return;
+    }
+    let owners = load_owners(env);
+    let order = weakest_first(env, s, &owners);
+    let list = PoolClient::new(env, &s.pool).get_reserve_list();
+
+    // collateral taken, weakest owner first, remembering the value each owner lost
+    let mut lost: Map<Address, i128> = Map::new(env);
+    let mut c_reserves = 0u32;
+    for (idx, was) in tot.collateral.iter() {
+        let now = live.collateral.get(idx).unwrap_or(0);
+        if now >= was {
+            continue;
+        }
+        c_reserves += 1;
+        let mut rem = was - now;
+        for o in order.iter() {
+            if rem == 0 {
+                break;
+            }
+            let mut pos = load_pos(env, &o);
+            let have = pos.collateral.get(idx).unwrap_or(0);
+            let take = if have < rem { have } else { rem };
+            if take > 0 {
+                bump(env, &mut pos.collateral, idx, -take);
+                save_pos(env, &o, &pos);
+                rem -= take;
+                let v = raw_value(env, s, &list, idx, take, false);
+                lost.set(o.clone(), lost.get(o.clone()).unwrap_or(0) + v);
+            }
+        }
+    }
+
+    // debt cleared: shared out by the collateral value each owner lost; if none was lost, by debt held
+    let mut d_reserves = 0u32;
+    for (idx, was) in tot.liabilities.iter() {
+        let now = live.liabilities.get(idx).unwrap_or(0);
+        if now >= was {
+            continue;
+        }
+        d_reserves += 1;
+        let rem = was - now;
+        let mut weight_total = 0i128;
+        let mut weights: Vec<i128> = Vec::new(env);
+        for o in order.iter() {
+            let debt = load_pos(env, &o).liabilities.get(idx).unwrap_or(0);
+            let w = if debt == 0 { 0 } else { lost.get(o.clone()).unwrap_or(0) };
+            weights.push_back(w);
+            weight_total += w;
+        }
+        if weight_total == 0 {
+            weights = Vec::new(env);
+            for o in order.iter() {
+                let debt = load_pos(env, &o).liabilities.get(idx).unwrap_or(0);
+                weights.push_back(debt);
+                weight_total += debt;
+            }
+        }
+        let mut left = rem;
+        if weight_total > 0 {
+            for (i, o) in order.iter().enumerate() {
+                let mut pos = load_pos(env, &o);
+                let have = pos.liabilities.get(idx).unwrap_or(0);
+                let share = rem * weights.get(i as u32).unwrap() / weight_total;
+                let take = if share < have { share } else { have };
+                if take > 0 {
+                    bump(env, &mut pos.liabilities, idx, -take);
+                    save_pos(env, &o, &pos);
+                    left -= take;
+                }
+            }
+        }
+        // whatever rounding or caps left over goes to the weakest owners that still owe
+        for o in order.iter() {
+            if left == 0 {
+                break;
+            }
+            let mut pos = load_pos(env, &o);
+            let have = pos.liabilities.get(idx).unwrap_or(0);
+            let take = if have < left { have } else { left };
+            if take > 0 {
+                bump(env, &mut pos.liabilities, idx, -take);
+                save_pos(env, &o, &pos);
+                left -= take;
+            }
+        }
+    }
+
+    tot.collateral = live.collateral.clone();
+    tot.liabilities = live.liabilities.clone();
+    save_total(env, &tot);
+    Reconciled {
+        collateral_reserves: c_reserves,
+        debt_reserves: d_reserves,
+    }
+    .publish(env);
 }

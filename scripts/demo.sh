@@ -120,6 +120,10 @@ OUT=$($AG keeper --contract $SENT --owner "$OWNER" --key "$WIN_KEY" --token $USD
 echo "$OUT" | sed 's/^/   /'; echo "$OUT" | rec "guardian keeper rescue (buffer first, then advance)"
 H2=$(hf "$(read_ $SENT health --owner "$OWNER")"); echo "   health after rescue: $H2"
 HB1=$(hf "$(read_ $SENT health --owner "$B")"); echo "   second borrower health after the first one's rescue: $HB1 (was $HB0)"
+LEDGER=$(python3 -c 'import json,sys
+t=json.loads(sys.argv[1]); p=json.loads(sys.argv[2])
+print("yes" if t["collateral"]==p["collateral"] and t["liabilities"]==p["liabilities"] else "NO")' "$(read_ $SENT totals)" "$(read_ $POOL get_positions --address $SENT)" 2>/dev/null || echo "unreadable")
+echo "   ledger check: the contract's owner-by-owner ledger adds up to what Blend holds for it: $LEDGER"
 OWED=$(read_ $SENT state --owner "$OWNER" | python3 -c 'import sys,json;print(json.loads(sys.stdin.read())["owed"])')
 echo "   advance the owner now owes the guardian: $(python3 -c "print(int($OWED)/1e7)") USDC"
 call $SENT "$OWNER_KEY" repay_advance --owner "$OWNER" --amount "$OWED" 2>&1 | link "owner repays the guardian's advance"
