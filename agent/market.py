@@ -56,6 +56,12 @@ def make_quote(*, name: str, guardian: str, contract: str, owner: str, term_secs
     """Build and sign a quote, or explain why this guardian declines."""
     prof = PROFILES[name]
     settings = view(contract, read_key, "settings", owner=owner)
+    cfg = view(contract, read_key, "get_config")
+    if settings["debt_asset"] != cfg["stake_token"]:
+        # a rescue advance is paid in the debt asset and a bond in the stake token: this guardian holds only the latter
+        return dict(ok=False, guardian=guardian, reason="the debt asset is not the asset I stake and advance")
+    if settings["pool"] != cfg["pool"] or settings["feed"] != cfg["feed"]:
+        return dict(ok=False, guardian=guardian, reason="the position's pool or price feed is not the one this contract uses")
     trigger = int(settings["trigger_hf"]) / S7
     if trigger < prof["min_trigger"]:
         return dict(ok=False, guardian=guardian, reason=f"trigger {trigger:.2f} is below my minimum {prof['min_trigger']:.2f}")

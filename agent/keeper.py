@@ -6,6 +6,8 @@ from .chain import S7, ChainError, key_address, send, usdc, view
 from .policy import ACT, WAIT, Params, decide
 
 LEDGER = "agent-ledger.jsonl"
+LOG_EVERY = 600          # seconds: the same decision for the same owner is put on chain at most this often
+ALLOWANCE_MARGIN = 1.005  # interest can grow the advance by a hair between preview and execution
 
 
 def _latest_ledger() -> int:
@@ -19,6 +21,19 @@ def record(path: str, **row):
     row["t"] = int(time.time())
     with open(path, "a") as f:
         f.write(json.dumps(row) + "\n")
+
+
+def _should_log(path: str, owner: str, code: int, now: float) -> bool:
+    """A keeper that polls every 15 s must not write the same decision on chain every time."""
+    last = None
+    try:
+        for line in open(path):
+            r = json.loads(line)
+            if r.get("owner") == owner and r.get("logged"):
+                last = r
+    except FileNotFoundError:
+        pass
+    return last is None or last.get("code") != code or now - last["t"] >= LOG_EVERY
 
 
 def tick(*, contract, owner, key, token, ledger=LEDGER, params=Params(), echo=print) -> dict:
@@ -42,20 +57,34 @@ def tick(*, contract, owner, key, token, ledger=LEDGER, params=Params(), echo=pr
                slash_bps=slash_bps, params=params)
     echo(f"health {hf:.4f} (trigger {trigger:.4f}) -> {d.name}: {'; '.join(d.reasons)}")
     link = ""
-    if d.code != WAIT:
+    logged = False
+    if d.code != WAIT and _should_log(ledger, owner, d.code, time.time()):
         try:
             send(contract, key, "log_decision", guardian=me, owner=owner, code=d.code, memo=json.dumps(d.memo()))
+            logged = True
         except ChainError as e:
             echo(f"could not log the decision: {e}")
     if d.code == ACT:
-        if plan and plan["advance"] > 0:
-            # the contract pulls the advance with an allowance: grant a little more than needed
-            send(token, key, "approve", **{"from": me, "spender": contract,
-                 "amount": str(int((plan["advance"] * 1.05 + 1) * S7)),
-                 "live_until_ledger": int(_latest_ledger()) + 2000})
-        link = send(contract, key, "rescue", owner=owner)
-        echo(f"rescue sent {link}")
-    record(ledger, kind=d.name, hf=hf, plan=plan, net_act=d.net_act, link=link, reasons=d.reasons)
+        approved = bool(plan and plan["advance"] > 0)
+        try:
+            if approved:
+                # The contract pulls the advance with an allowance. Grant the advance plus a hair for
+                # interest, never more than the cap the guardian quoted, and take it back afterwards.
+                cap = usdc(policy["advance_cap"])
+                amount = min(plan["advance"] * ALLOWANCE_MARGIN + 0.01, cap)
+                send(token, key, "approve", **{"from": me, "spender": contract,
+                     "amount": str(int(amount * S7)), "live_until_ledger": int(_latest_ledger()) + 2000})
+            link = send(contract, key, "rescue", owner=owner)
+            echo(f"rescue sent {link}")
+        finally:
+            if approved:
+                try:
+                    send(token, key, "approve", **{"from": me, "spender": contract, "amount": "0",
+                         "live_until_ledger": int(_latest_ledger()) + 1})
+                except ChainError as e:
+                    echo(f"could not clear the allowance: {e}")
+    record(ledger, kind=d.name, owner=owner, code=d.code, logged=logged, hf=hf, plan=plan,
+           net_act=d.net_act, link=link, reasons=d.reasons)
     return dict(action=d.name, link=link)
 
 
